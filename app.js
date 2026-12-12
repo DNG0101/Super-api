@@ -5,7 +5,40 @@ const $ = s => document.querySelector(s);
 // their own role, trust and session checks in the existing transport handlers.
 const localExtensions = new Map();
 const catalogExtensions = new Map();
+// Check only required browser surfaces. Permissions and hardware are checked on use.
+const requirements=new Map(Object.entries({
+  'deep-webgpu':'navigator.gpu','deep-webxr-inline':'navigator.xr',
+  'deep-webauthn-create':'PublicKeyCredential','deep-webotp':'OTPCredential',
+  'deep-directory-read':'showDirectoryPicker','deep-bluetooth-connect':'navigator.bluetooth.requestDevice',
+  'deep-usb-open':'navigator.usb.requestDevice','deep-hid-open':'navigator.hid.requestDevice',
+  'deep-media-source':'MediaSource','deep-webcodecs':'VideoFrame',
+  'deep-presentation-start':'PresentationRequest','deep-service-worker-message':'navigator.serviceWorker',
+  'emerging-writer':'Writer','emerging-rewriter':'Rewriter','emerging-proofreader':'Proofreader',
+  'emerging-summarizer':'Summarizer','emerging-translator':'Translator',
+  'emerging-language-detector':'LanguageDetector','emerging-fetch-later':'fetchLater',
+  'emerging-crop-target':'CropTarget.fromElement','emerging-restriction-target':'RestrictionTarget.fromElement',
+  'emerging-capture-controller':'CaptureController','emerging-filesystem-observer':'FileSystemObserver',
+  'latest-webtransport-headers':'WebTransport','webtransport-live':'WebTransport',
+  'latest-websocket-init':'WebSocket','websocket-live':'WebSocket','sse-live':'EventSource',
+  'webvr':'navigator.getVRDisplays','cache-storage':'caches','opfs':'navigator.storage.getDirectory',
+  'shared-worker':'SharedWorker','presentation':'PresentationRequest','css-paint':'CSS.paintWorklet.addModule',
+  'self-profiler':'Profiler','launch-handler':'launchQueue.setConsumer','eme':'navigator.requestMediaKeySystemAccess'
+}));
+function unavailableReason(id){
+  const path=requirements.get(String(id).replace(/^ext:/,''));
+  if(!path)return '';
+  try{
+    if(path.split('.').reduce((obj,key)=>obj?.[key],globalThis))return '';
+  }catch{}
+  return path+' is unavailable in this browser or context.';
+}
 function bindTest(button,id,label,execute){
+  const missing=id.startsWith('ext:')&&unavailableReason(id);
+  if(missing){
+    button.disabled=true;
+    button.title=missing;
+    button.textContent='Unavailable here';
+  }
   button.dataset.testAction=id;
   button.onclick=async()=>{
     if(button.disabled)return;
@@ -34,7 +67,14 @@ function bindTest(button,id,label,execute){
   };
 }
 window.SuperApiLocalExtensions = Object.freeze({
-  bind(button,entry){bindTest(button,entry.id,entry.label,()=>entry.fn())},
+  unavailableReason,
+  bind(button,entry){
+    bindTest(button,entry.id,entry.label,()=>entry.fn());
+    if(button.disabled){
+      const status=button.closest('.cap')?.querySelector('.status');
+      if(status){status.className='status bad';status.textContent=button.title}
+    }
+  },
   attachCatalog(entries){
     for(const [name,id] of entries)if(localExtensions.has(id))catalogExtensions.set(name,id);
     renderCatalog();
@@ -449,7 +489,7 @@ function renderCatalog(){
   const rows=detectAll();
   $('#apiTotal').textContent=rows.length;
   $('#apiSupported').textContent=rows.filter(r=>r.supported).length;
-  const canRun=({api,supported})=>supported&&Boolean(ACTIONS[api.action]||catalogExtensions.has(api.name));
+  const canRun=({api,supported})=>supported&&Boolean(ACTIONS[api.action]||(catalogExtensions.has(api.name)&&!unavailableReason(catalogExtensions.get(api.name))));
   $('#apiRunnable').textContent=rows.filter(canRun).length;
   const expected=[];
   const root=$('#catalog');root.innerHTML='';

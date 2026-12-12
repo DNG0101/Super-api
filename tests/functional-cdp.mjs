@@ -39,6 +39,11 @@ try{
   const fire=(el,type,value)=>{el.value=value;el.dispatchEvent(new Event(type,{bubbles:true}))};
   const until=async fn=>{for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,25))}throw new Error('Missing UI result')};
   q('#ucosRail [data-open-app="capabilities"]').click();
+  if(!navigator.getVRDisplays){
+   fire(q('#capSearch'),'input','action:ext:webvr');
+   await until(()=>q('#capRun').disabled&&q('.ucos-functional-status').textContent.includes('getVRDisplays'));
+   assert(q('#extActions [data-test-action="ext:webvr"]').disabled,'unsupported browser status');
+  }
   fire(q('#capSearch'),'input','action:ext:sse-live');
   await until(()=>!q('#capConfigure').hidden);
   q('#capConfigure').click();

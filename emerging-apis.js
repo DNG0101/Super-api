@@ -189,7 +189,7 @@
     for(const a of E.values()){
       const c=document.createElement('article');c.className='cap';c.innerHTML='<div class="category">Emerging API</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable when exposed</span><span class="policy safe">SESSION</span></div>';
       c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Attempts the real browser call and reports the actual browser result/error.';
-      const b=document.createElement('button');b.textContent='Test here';window.SuperApiLocalExtensions.bind(b,a);c.appendChild(b);root.appendChild(c);
+      const b=document.createElement('button');b.textContent='Test here';c.appendChild(b);window.SuperApiLocalExtensions.bind(b,a);root.appendChild(c);
     }
   }
 

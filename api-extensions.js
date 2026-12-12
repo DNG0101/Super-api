@@ -341,7 +341,7 @@
       const c=document.createElement('article');c.className='cap';
       c.innerHTML=`<div class="category">Extended call</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable</span><span class="policy safe">SESSION</span></div>`;
       c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Runs locally or through the paired peer after single-session authorization.';
-      const b=document.createElement('button');b.textContent='Test here';window.SuperApiLocalExtensions.bind(b,a);c.appendChild(b);root.appendChild(c);
+      const b=document.createElement('button');b.textContent='Test here';c.appendChild(b);window.SuperApiLocalExtensions.bind(b,a);root.appendChild(c);
     }
   }
 
