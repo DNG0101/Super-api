@@ -85,6 +85,30 @@ try{
      close.click();await Promise.resolve();
      assert(!panel.isConnected,key+' close');
    }
+   for(const [version,key] of [[4,'showRuntimeCenter'],[5,'showSecurityCenter']]){
+     await window['SuperApiUCOSV'+version][key]();
+     const panel=document.querySelector('.ucos-v'+version+'-modal');
+     assert(panel?.querySelector('h2')&&panel.textContent.length>100,key);
+     [...panel.querySelectorAll('button')].find(b=>b.textContent==='Close').click();
+     await Promise.resolve();
+     assert(!panel.isConnected,key+' close');
+   }
+   const pause=()=>new Promise(r=>setTimeout(r,25));
+   const until=async(fn,label)=>{
+     for(let n=0;n<80;n++){const item=fn();if(item)return item;await pause()}
+     throw new Error('Missing '+label);
+   };
+   document.querySelector('#ucosDock [data-open-app="terminal"]').click();
+   const terminal=document.querySelector('.ucos-window[data-app-id="terminal"]');
+   await until(()=>window.SuperApiUCOSRuntime.listProcesses().some(p=>p.appId==='terminal'),'terminal process');
+   await window.SuperApiUCOSV6.showTasks();
+   const tasks=document.querySelector('.ucos-v6-modal');
+   for(const label of ['Suspend','Resume','Terminate']){
+     const button=await until(()=>[...tasks.querySelectorAll('.ucos-v6-row button')].find(b=>b.textContent===label&&b.closest('.ucos-v6-row').textContent.includes('terminal')),label);
+     button.click();
+     await until(()=>label==='Terminate'?!terminal.isConnected:terminal.classList.contains('minimized')===(label==='Suspend'),label+' terminal');
+   }
+   [...tasks.querySelectorAll('button')].find(b=>b.textContent==='Close').click();
    return {extensions:extensions.length,samples,centers,files:true,peerDenied:true};
  })()`,{awaitPromise:true,timeout:30000});
  const systemApps=await evaluate(`(async()=>{for(const id of ['files','devices','settings']){const trigger=document.querySelector('[data-open-app="'+id+'"]');if(!trigger)return{error:'missing-trigger-'+id};trigger.click();await new Promise(r=>setTimeout(r,120))}return{files:!!document.querySelector('.ucos-window[data-app-id="files"] [data-ucos-v5-files]'),devices:!!document.querySelector('.ucos-window[data-app-id="devices"] [data-ucos-v5-devices]'),settings:!!document.querySelector('.ucos-window[data-app-id="settings"] [data-ucos-v5-settings]'),appsTray:!!document.querySelector('#ucosAppsTray')}})()`,{awaitPromise:true,timeout:5000});if(systemApps?.error||!systemApps?.files||!systemApps?.devices||!systemApps?.settings||!systemApps?.appsTray)throw new Error(`Production UCOS system app integration missing: ${JSON.stringify(systemApps)}`);
