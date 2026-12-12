@@ -11,5 +11,56 @@ try{
  const result=await evalJs(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),wait=async(fn,label,ms=6000)=>{const start=Date.now();while(Date.now()-start<ms){const v=fn();if(v)return v;await sleep(25)}throw new Error('timeout:'+label)};const Legacy=SuperApiLegacyActions,UCOS=SuperApiUCOS,Functional=SuperApiUCOSFunctional;UCOS.refresh();const primary=Legacy.list();if(primary.length<70)throw new Error('primary-action-count-too-low:'+primary.length);const supported=primary.filter(x=>x.supported!==false),missing=[];for(const x of supported){const cap=UCOS.capabilities.get('action:'+x.id);if(!cap){missing.push(x.id+':catalog');continue}const ps=UCOS.providers.resolve(cap,'execute',{local:true});if(!ps.length)missing.push(x.id+':provider')}if(missing.length)throw new Error('supported-primary-actions-without-provider:'+missing.slice(0,15).join(','));const samples=['encoding','url','file-api','crypto','streams','message-channel','worker','web-storage','dom','geometry'];const executions=[];for(const id of samples){const cap=UCOS.capabilities.get('action:'+id);if(!cap)throw new Error('sample-capability-missing:'+id);const env=await UCOS.execute({capabilityId:cap.id,operation:'execute',args:{},mode:'local'});if(!env.ok||!env.providerId)throw new Error('sample-execution-failed:'+id);executions.push({id,provider:env.providerId})}
  const opener=[...document.querySelectorAll('#ucosOS [data-open-app]')].find(x=>x.dataset.openApp==='capabilities'&&x.isConnected);if(!opener)throw new Error('capability-center-opener-missing');opener.click();const win=await wait(()=>document.querySelector('#ucosOS .ucos-window[data-app-id="capabilities"]'),'capability-window'),select=win.querySelector('#capExec'),op=win.querySelector('#capOp'),mode=win.querySelector('#capMode'),args=win.querySelector('#capArgs'),run=win.querySelector('#capRun'),out=win.querySelector('#capOut');select.value='action:encoding';select.dispatchEvent(new Event('change',{bubbles:true}));mode.value='local';mode.dispatchEvent(new Event('change',{bubbles:true}));await sleep(80);const cap=UCOS.capabilities.get('action:encoding'),expected=cap.operations.length?cap.operations:['execute'],actual=[...op.options].map(x=>x.value);if(JSON.stringify(actual)!==JSON.stringify(expected))throw new Error('capability-operation-ui-mismatch:'+actual.join('|')+' expected '+expected.join('|'));if(run.disabled)throw new Error('supported-capability-run-disabled');args.value='{}';run.click();await wait(()=>out.textContent?.includes('providerId'),'capability-result');if(!out.textContent.includes('legacy-main-local'))throw new Error('capability-center-did-not-use-primary-provider');win.querySelector('[data-close]')?.click();
  const legacySelect=document.querySelector('#capabilityOsCapability'),legacyMode=document.querySelector('#capabilityOsMode'),legacyArgs=document.querySelector('#capabilityOsArgs'),legacyRun=document.querySelector('#capabilityOsRun'),legacyOut=document.querySelector('#capabilityOsOut');if(!legacySelect||!legacyRun)throw new Error('legacy-capability-panel-missing');legacySelect.value='action:encoding';legacyMode.value='local';legacyArgs.value='{}';legacyRun.click();await wait(()=>legacyOut.textContent?.includes('legacy-main-local'),'legacy-local-bridge');const health=Functional.health();if(health.primaryProviderCovered<supported.length)throw new Error('functional-health-coverage-mismatch');return{pass:true,primaryActions:primary.length,supportedPrimary:supported.length,providerCoverage:health.primaryProviderCovered,samples:executions,operationContract:actual}})()`,{awaitPromise:true,timeout:45000,userGesture:true});
+ // Exercise the shell through the same controls used by a returning user.
+ await evalJs(`(async()=>{
+  const q=s=>document.querySelector('#ucosOS '+s);
+  const assert=(ok,label)=>{if(!ok)throw new Error('workspace:'+label)};
+  const fire=(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))};
+  const tick=()=>new Promise(r=>setTimeout(r,30));
+  q('#ucosRail [data-open-app="capabilities"]').click();
+  const win=q('.ucos-window[data-app-id="capabilities"]');
+  await tick();
+  fire(q('#capSearch'),'no-such-capability-zzzz');
+  await tick();
+  assert(!q('#capExec').value&&q('#capRun').disabled,'empty search');
+  fire(q('#capSearch'),'action:encoding');
+  await tick();
+  assert(q('#capExec').value==='action:encoding'&&!q('#capRun').disabled,'search recovery');
+  q('#ucosHomeBtn').click();
+  assert(!q('.ucos-window:not(.minimized)'),'Home');
+  q('#ucosLauncherBtn').click();
+  fire(q('#ucosLauncherSearch'),'action:streams');
+  q('#ucosLauncherBody [data-cap="action:streams"]').click();
+  await tick();
+  assert(q('#ucosLauncherOverlay').classList.contains('hidden'),'launcher stuck');
+  assert(win===q('.ucos-window[data-app-id="capabilities"]')&&!win.classList.contains('minimized'),'window restore');
+  assert(q('#capExec').value==='action:streams','restored selection');
+  q('#capRun').click();
+  for(let i=0;i<100&&q('#capRun').dataset.busy;i++)await tick();
+  assert(q('#capOut').textContent.includes('SUPER API'),'run restored selection');
+  win.querySelector('[data-close]').click();
+  q('#ucosQuickTray').click();
+  q('#qSecure').click();
+  const settings=q('.ucos-window[data-app-id="settings"]');
+  assert(settings&&q('#ucosQuickPanel').classList.contains('hidden'),'secure context details');
+  settings.querySelector('[data-close]').click();
+  // Hold permission resolution until after Stop and Close. No hardware is used.
+  const media=navigator.mediaDevices,original=media.getUserMedia;
+  let pending,stopped=0;
+  try{
+   media.getUserMedia=()=>new Promise(resolve=>{pending=()=>resolve({getTracks:()=>[{stop(){stopped++}}]})});
+   q('#ucosDock [data-open-app="camera"]').click();
+   const camera=q('.ucos-window[data-app-id="camera"]');
+   q('#camStop').click();
+   pending();await tick();
+   assert(stopped===1&&q('#camStop').textContent==='Start','camera stop');
+   pending=null;
+   q('#camStop').click();
+   assert(pending,'camera restart');
+   camera.querySelector('[data-close]').click();
+   pending();await tick();
+   assert(stopped===2,'camera close');
+  }finally{media.getUserMedia=original}
+ })()`,{awaitPromise:true,timeout:15000});
  if(!result?.pass)throw new Error('functional result missing');if(exceptions.length)throw new Error('uncaught runtime exception(s): '+exceptions.slice(0,3).join(' | '));console.log(JSON.stringify({status:'UCOS_FUNCTIONAL_PASS',...result},null,2));
 }finally{try{ws.close()}catch{}}

@@ -39,6 +39,12 @@ body.ucos-os-active{overflow:hidden;background:#050b12!important}body.ucos-os-ac
 #ucosReturnToOS{position:fixed;right:16px;bottom:16px;z-index:999999;border:1px solid #4d7090;background:#0b1b2bdc;backdrop-filter:blur(18px);color:white;border-radius:13px;padding:10px 13px;box-shadow:0 14px 50px #0008;font:600 12px system-ui;display:none}body.ucos-lab-mode #ucosReturnToOS{display:block}
 @media(max-width:900px){.ucos-topbar{grid-template-columns:1fr auto}.ucos-global-search{display:none}.ucos-home-grid{grid-template-columns:1fr}.ucos-app-grid{grid-template-columns:repeat(3,1fr)}.ucos-rail{width:60px}.ucos-desktop{left:60px}.ucos-window-layer,.ucos-overlay{left:60px}.ucos-window{width:calc(100vw - 90px);height:76vh;left:12px!important}.ucos-launcher-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:620px){.ucos-topbar{height:46px;padding:0 8px}.ucos-brand small{display:none}.ucos-tray-btn .label{display:none}.ucos-rail{display:none}.ucos-desktop{left:0;top:46px;bottom:62px;padding:13px}.ucos-window-layer{left:0;top:46px;bottom:58px}.ucos-window{inset:0!important;width:100%!important;height:100%!important;min-width:0;min-height:0;border-radius:0;resize:none;border-left:0;border-right:0}.ucos-window.maximized{inset:0!important;width:100%!important;height:100%!important}.ucos-window-content{padding:11px}.ucos-overlay{left:0;top:46px;padding:0;place-items:end center}.ucos-launcher{width:100%;max-height:78vh;border-radius:22px 22px 0 0}.ucos-launcher-grid{grid-template-columns:repeat(4,1fr)}.ucos-dock{bottom:7px;height:48px}.ucos-home-head h1{font-size:22px}.ucos-status-pills{display:none}.ucos-command-card{grid-template-columns:1fr}.ucos-app-grid{grid-template-columns:repeat(2,1fr)}.ucos-home-grid{gap:11px}.ucos-card{padding:12px}.ucos-flyout{top:50px;right:6px;width:calc(100vw - 12px)}.ucos-camera video{height:52vh}}
+.ucos-app-toolbar select,.ucos-app-toolbar input{min-width:0;max-width:100%}
+#capGrid{max-height:36vh;overflow:auto;margin-bottom:12px}
+#capExec{flex:1 1 230px}
+#ucosRail{overflow-y:auto}
+#ucosDockHome{display:none}
+@media(max-width:620px){#ucosDockHome{display:block}.ucos-dock{max-width:98vw;overflow-x:auto}.ucos-launcher-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ucos-clock{display:none}}
 `;
 document.head.appendChild(style);
 
@@ -48,7 +54,7 @@ os.innerHTML=`
 <div class="ucos-wallpaper"></div>
 <div class="ucos-topbar">
  <div class="ucos-brand"><div class="ucos-mark">U</div><div><strong>Super API UCOS</strong><small>Universal Capability OS</small></div></div>
- <button class="ucos-global-search" id="ucosGlobalSearch"><span>Search apps, files, devices and capabilities…</span><kbd>Ctrl Space</kbd></button>
+ <button class="ucos-global-search" id="ucosGlobalSearch"><span>Search apps, devices and capabilities…</span><kbd>Ctrl Space</kbd></button>
  <div class="ucos-tray"><button class="ucos-tray-btn" id="ucosPeerTray"><span class="ucos-tray-dot" id="ucosPeerDot"></span><span class="label">Peer</span></button><button class="ucos-tray-btn" id="ucosQuickTray">⌁ <span class="label">System</span></button><button class="ucos-tray-btn" id="ucosNoticeTray">●</button><div class="ucos-clock"><b id="ucosClock"></b><span id="ucosDate"></span></div></div>
 </div>
 <nav class="ucos-rail" id="ucosRail"></nav>
@@ -68,21 +74,43 @@ const $=s=>os.querySelector(s);
 function addNotice(title,message,kind='info'){
  const item={id:++state.noticeSeq,title:String(title),message:String(message),kind,time:new Date().toISOString()};notices.unshift(item);if(notices.length>40)notices.length=40;renderNotices();return item;
 }
-function setActiveApp(id){state.activeApp=id;for(const b of os.querySelectorAll('[data-app]'))b.classList.toggle('active',b.dataset.app===id)}
+function dismissPanels(){
+ closeLauncher();
+ toggleQuick(false);
+ if(state.notifications)toggleNotices();
+}
+function showHome(){
+ dismissPanels();
+ for(const win of state.windows.values()){
+  win.classList.remove('active');
+  win.classList.add('minimized');win.dispatchEvent(new Event('ucos-hide'));
+ }
+ setActiveApp(null);
+ renderDock();
+ renderHome();
+ $('#ucosDesktop').scrollTop=0;
+}
+function focusTopWindow(){
+ const visible=[...state.windows.values()].filter(w=>!w.classList.contains('minimized'));
+ const next=visible.sort((a,b)=>Number(b.style.zIndex)-Number(a.style.zIndex))[0];
+ if(next)focusWindow(next);else setActiveApp(null);
+}
+function setActiveApp(id){state.activeApp=id;$('#ucosHomeBtn')?.classList.toggle('active',!id);for(const b of os.querySelectorAll('[data-app]'))b.classList.toggle('active',b.dataset.app===id)}
 function registerApp(app){appRegistry.set(app.id,{category:'System',singleton:true,...app});return app}
 function appButton(app,cls='ucos-app-tile'){return `<button class="${cls}" data-open-app="${esc(app.id)}">${app.icon?`<span class="ucos-app-icon">${app.icon}</span>`:''}<b>${esc(app.title)}</b>${app.description?`<small>${esc(app.description)}</small>`:''}</button>`}
 function wireOpeners(root=os){for(const el of root.querySelectorAll('[data-open-app]'))el.onclick=()=>openApp(el.dataset.openApp)}
 
 function focusWindow(win){state.z++;win.style.zIndex=String(state.z);for(const w of state.windows.values())w.classList.toggle('active',w===win);setActiveApp(win.dataset.appId)}
 function makeDraggable(win,titlebar){let drag=null;titlebar.addEventListener('pointerdown',e=>{if(e.target.closest('button')||win.classList.contains('maximized')||matchMedia('(max-width:620px)').matches)return;drag={x:e.clientX,y:e.clientY,left:win.offsetLeft,top:win.offsetTop};titlebar.setPointerCapture?.(e.pointerId);focusWindow(win)});titlebar.addEventListener('pointermove',e=>{if(!drag)return;const layer=$('#ucosWindowLayer');const maxX=Math.max(0,layer.clientWidth-win.offsetWidth),maxY=Math.max(0,layer.clientHeight-win.offsetHeight-10);win.style.left=Math.max(0,Math.min(maxX,drag.left+e.clientX-drag.x))+'px';win.style.top=Math.max(0,Math.min(maxY,drag.top+e.clientY-drag.y))+'px'});titlebar.addEventListener('pointerup',()=>drag=null);titlebar.addEventListener('pointercancel',()=>drag=null)}
-function closeWindow(id){const record=state.windows.get(id);if(!record)return;try{record._cleanup?.()}catch{}record.remove();state.windows.delete(id);renderDock();const next=[...state.windows.values()].at(-1);if(next)focusWindow(next);else setActiveApp(null)}
-function minimizeWindow(id){const w=state.windows.get(id);if(!w)return;w.classList.add('minimized');renderDock();setActiveApp(null)}
+function closeWindow(id){const record=state.windows.get(id);if(!record)return;try{record._cleanup?.()}catch{}record.remove();state.windows.delete(id);renderDock();focusTopWindow()}
+function minimizeWindow(id){const w=state.windows.get(id);if(!w)return;w.classList.add('minimized');w.dispatchEvent(new Event('ucos-hide'));w.classList.remove('active');renderDock();focusTopWindow()}
 function toggleMaximize(id){const w=state.windows.get(id);if(!w)return;w.classList.toggle('maximized');focusWindow(w)}
-function restoreWindow(id){const w=state.windows.get(id);if(!w)return;w.classList.remove('minimized');focusWindow(w)}
+function restoreWindow(id){const w=state.windows.get(id);if(!w)return;w.classList.remove('minimized');focusWindow(w);renderDock()}
 function openApp(id,options={}){
  const app=appRegistry.get(id);if(!app){addNotice('App unavailable',`No UCOS app registered as ${id}`,'error');return null}
+ dismissPanels();
  if(id==='devlab'){enterLab();return null}
- if(app.singleton!==false&&state.windows.has(id)){restoreWindow(id);return state.windows.get(id)}
+ if(app.singleton!==false&&state.windows.has(id)){restoreWindow(id);const win=state.windows.get(id);if(options.query)win.selectCapability?.(options.query);return win}
  const instanceId=app.singleton===false?`${id}-${Date.now()}`:id;
  const win=document.createElement('section');win.className='ucos-window';win.dataset.appId=id;win.dataset.instanceId=instanceId;win.style.left=`${6+(state.windows.size%5)*3}%`;win.style.top=`${5+(state.windows.size%5)*3}%`;win.innerHTML=`<div class="ucos-titlebar"><div class="ucos-titlebar-icon">${app.icon||'◆'}</div><div class="ucos-titlebar-title">${esc(app.title)}</div><div class="ucos-window-actions"><button data-min title="Minimize">—</button><button data-max title="Maximize">□</button><button class="close" data-close title="Close">×</button></div></div><div class="ucos-window-content"></div>`;
  $('#ucosWindowLayer').appendChild(win);state.windows.set(instanceId,win);win.querySelector('[data-min]').onclick=()=>minimizeWindow(instanceId);win.querySelector('[data-max]').onclick=()=>toggleMaximize(instanceId);win.querySelector('[data-close]').onclick=()=>closeWindow(instanceId);win.addEventListener('pointerdown',()=>focusWindow(win));makeDraggable(win,win.querySelector('.ucos-titlebar'));focusWindow(win);
@@ -98,21 +126,21 @@ function renderHome(){
  $('#ucosHomeSearch').onclick=openLauncher;$('#ucosAllApps').onclick=openLauncher;wireOpeners($('#ucosDesktop'));
 }
 
-function renderRail(){const ids=['home','files','devices','capabilities','network','devlab'];$('#ucosRail').innerHTML=ids.map(id=>{if(id==='home')return `<button class="ucos-rail-btn active" id="ucosHomeBtn">⌂<small>Home</small></button>`;const a=appRegistry.get(id);return `<button class="ucos-rail-btn" data-app="${id}" data-open-app="${id}">${a.icon}<small>${esc(a.short||a.title)}</small></button>`}).join('')+'<div class="ucos-rail-spacer"></div><button class="ucos-rail-btn" data-app="settings" data-open-app="settings">⚙<small>Settings</small></button>';$('#ucosHomeBtn').onclick=()=>{renderHome();setActiveApp(null)};wireOpeners($('#ucosRail'))}
-function renderDock(){const pinned=['launcher','files','devices','camera','terminal'];$('#ucosDock').innerHTML=pinned.map(id=>id==='launcher'?`<button class="ucos-dock-btn" id="ucosLauncherBtn" title="Launcher">◉</button>`:(()=>{const a=appRegistry.get(id),running=[...state.windows.values()].some(w=>w.dataset.appId===id&&!w.classList.contains('minimized'));return `<button class="ucos-dock-btn ${running?'running':''}" data-open-app="${id}" title="${esc(a.title)}">${a.icon}</button>`})()).join('');$('#ucosLauncherBtn').onclick=()=>state.launcher?closeLauncher():openLauncher();wireOpeners($('#ucosDock'))}
+function renderRail(){const ids=['home','files','devices','capabilities','network','devlab'];$('#ucosRail').innerHTML=ids.map(id=>{if(id==='home')return `<button class="ucos-rail-btn active" id="ucosHomeBtn">⌂<small>Home</small></button>`;const a=appRegistry.get(id);return `<button class="ucos-rail-btn" data-app="${id}" data-open-app="${id}">${a.icon}<small>${esc(a.short||a.title)}</small></button>`}).join('')+'<div class="ucos-rail-spacer"></div><button class="ucos-rail-btn" data-app="settings" data-open-app="settings">⚙<small>Settings</small></button>';$('#ucosHomeBtn').onclick=showHome;wireOpeners($('#ucosRail'))}
+function renderDock(){const pinned=['launcher','files','devices','camera','terminal'];$('#ucosDock').innerHTML='<button class="ucos-dock-btn" id="ucosDockHome" title="Home">⌂</button>'+pinned.map(id=>id==='launcher'?`<button class="ucos-dock-btn" id="ucosLauncherBtn" title="Launcher">◉</button>`:(()=>{const a=appRegistry.get(id),running=[...state.windows.values()].some(w=>w.dataset.appId===id&&!w.classList.contains('minimized'));return `<button class="ucos-dock-btn ${running?'running':''}" data-open-app="${id}" title="${esc(a.title)}">${a.icon}</button>`})()).join('');$('#ucosDockHome').onclick=showHome;$('#ucosLauncherBtn').onclick=()=>state.launcher?closeLauncher():openLauncher();wireOpeners($('#ucosDock'))}
 
 function launcherResults(q=''){const needle=q.trim().toLowerCase();const apps=[...appRegistry.values()].filter(a=>a.id!=='home'&&(!needle||`${a.title} ${a.description||''} ${a.category||''} ${(a.keywords||[]).join(' ')}`.toLowerCase().includes(needle)));const caps=needle?UCOS.capabilities.list({query:q}).slice(0,16):[];const nodes=needle?UCOS.health().nodes.filter(n=>`${n.label} ${n.id}`.toLowerCase().includes(needle)).slice(0,8):[];return{apps,caps,nodes}}
 function renderLauncher(){const q=$('#ucosLauncherSearch').value||'',r=launcherResults(q);$('#ucosLauncherBody').innerHTML=`<div class="ucos-launcher-section-title">${q?'Apps':'Applications'}</div><div class="ucos-launcher-grid">${r.apps.map(a=>appButton(a,'ucos-launcher-item')).join('')||'<div class="ucos-empty">No apps found</div>'}</div>${r.nodes.length?`<div class="ucos-launcher-section-title" style="margin-top:15px">Devices</div><div class="ucos-list">${r.nodes.map(n=>`<button class="ucos-list-row" data-open-app="devices"><span>${n.local?'💻':'📱'}</span><span class="grow"><b>${esc(n.label||n.id)}</b><small>${n.online?'Ready':'Offline'}</small></span></button>`).join('')}</div>`:''}${r.caps.length?`<div class="ucos-launcher-section-title" style="margin-top:15px">Capabilities</div><div class="ucos-list">${r.caps.map(c=>`<button class="ucos-list-row" data-cap="${esc(c.id)}"><span>⚡</span><span class="grow"><b>${esc(c.label)}</b><small>${esc(c.domain)} • ${esc(c.id)}</small></span></button>`).join('')}</div>`:''}`;wireOpeners($('#ucosLauncherBody'));for(const el of $('#ucosLauncherBody').querySelectorAll('[data-cap]'))el.onclick=()=>openApp('capabilities',{query:el.dataset.cap})}
-function openLauncher(){state.launcher=true;$('#ucosLauncherOverlay').classList.remove('hidden');$('#ucosLauncherSearch').value='';renderLauncher();setTimeout(()=>$('#ucosLauncherSearch').focus(),0)}function closeLauncher(){state.launcher=false;$('#ucosLauncherOverlay').classList.add('hidden')}
+function openLauncher(){dismissPanels();state.launcher=true;$('#ucosLauncherOverlay').classList.remove('hidden');$('#ucosLauncherSearch').value='';renderLauncher();setTimeout(()=>state.launcher&&$('#ucosLauncherSearch').focus(),0)}function closeLauncher(){state.launcher=false;$('#ucosLauncherOverlay').classList.add('hidden')}
 
-function renderQuick(){const h=UCOS.health();$('#ucosQuickPanel').innerHTML=`<h3>Quick settings</h3><div class="ucos-quick-grid"><button class="ucos-quick-btn ${h.peerConnected?'active':''}" id="qPeer"><b>${h.peerConnected?'Peer connected':'Peer offline'}</b><small>Open Devices</small></button><button class="ucos-quick-btn ${h.sessionAuthorized?'active':''}" id="qSession"><b>Session control</b><small>${h.sessionAuthorized?'Authorized':'Off'}</small></button><button class="ucos-quick-btn ${navigator.onLine?'active':''}" id="qNetwork"><b>${navigator.onLine?'Online':'Offline'}</b><small>Network Center</small></button><button class="ucos-quick-btn ${h.secureContext?'active':''}" id="qSecure"><b>Secure context</b><small>${h.secureContext?'Available':'Unavailable'}</small></button></div><div class="ucos-section" style="margin-top:10px;margin-bottom:0"><h3>Capability fabric</h3><p>${h.capabilities.total} capabilities • ${h.providers.length} providers • ${h.nodes.length} nodes</p><div class="ucos-app-toolbar" style="margin:8px 0 0"><button id="qRefresh">Refresh</button><button id="qAdvertise">Advertise</button></div></div>`;$('#qPeer').onclick=()=>{toggleQuick(false);openApp('devices')};$('#qNetwork').onclick=()=>{toggleQuick(false);openApp('network')};$('#qSession').onclick=()=>{const c=query('#allowRequests');if(!c){addNotice('Session control','Developer Lab session control is unavailable.');return}c.checked=!c.checked;c.dispatchEvent(new Event('change',{bubbles:true}));UCOS.refresh();renderQuick();updateTray();renderHome()};$('#qRefresh').onclick=()=>{UCOS.refresh();renderQuick();renderHome();addNotice('Capability fabric','Registry refreshed.')};$('#qAdvertise').onclick=()=>addNotice('Capability advertisement',UCOS.sendAdvertisement()?'Sent to paired peer.':'No open peer channel.')}
+function renderQuick(){const h=UCOS.health();$('#ucosQuickPanel').innerHTML=`<h3>Quick settings</h3><div class="ucos-quick-grid"><button class="ucos-quick-btn ${h.peerConnected?'active':''}" id="qPeer"><b>${h.peerConnected?'Peer connected':'Peer offline'}</b><small>Open Devices</small></button><button class="ucos-quick-btn ${h.sessionAuthorized?'active':''}" id="qSession"><b>Session control</b><small>${h.sessionAuthorized?'Authorized':'Off'}</small></button><button class="ucos-quick-btn ${navigator.onLine?'active':''}" id="qNetwork"><b>${navigator.onLine?'Online':'Offline'}</b><small>Network Center</small></button><button class="ucos-quick-btn ${h.secureContext?'active':''}" id="qSecure"><b>Secure context</b><small>${h.secureContext?'Available':'Unavailable'}</small></button></div><div class="ucos-section" style="margin-top:10px;margin-bottom:0"><h3>Capability fabric</h3><p>${h.capabilities.total} capabilities • ${h.providers.length} providers • ${h.nodes.length} nodes</p><div class="ucos-app-toolbar" style="margin:8px 0 0"><button id="qRefresh">Refresh</button><button id="qAdvertise">Advertise</button></div></div>`;$('#qSecure').onclick=()=>openApp('settings');$('#qPeer').onclick=()=>{toggleQuick(false);openApp('devices')};$('#qNetwork').onclick=()=>{toggleQuick(false);openApp('network')};$('#qSession').onclick=()=>{const c=query('#allowRequests');if(!c){addNotice('Session control','Developer Lab session control is unavailable.');return}c.checked=!c.checked;c.dispatchEvent(new Event('change',{bubbles:true}));UCOS.refresh();renderQuick();updateTray();renderHome()};$('#qRefresh').onclick=()=>{UCOS.refresh();renderQuick();renderHome();addNotice('Capability fabric','Registry refreshed.')};$('#qAdvertise').onclick=()=>addNotice('Capability advertisement',UCOS.sendAdvertisement()?'Sent to paired peer.':'No open peer channel.')}
 function toggleQuick(force){state.quick=force??!state.quick;$('#ucosQuickPanel').classList.toggle('hidden',!state.quick);if(state.quick){state.notifications=false;$('#ucosNoticePanel').classList.add('hidden');renderQuick()}}
 function renderNotices(){if(!os)return;$('#ucosNoticePanel').innerHTML=`<div class="ucos-card-head"><h3>Notifications</h3><button id="ucosClearNotices">Clear</button></div>${notices.length?notices.map(n=>`<div class="ucos-notice"><b>${esc(n.title)}</b><p>${esc(n.message)}</p></div>`).join(''):'<div class="ucos-empty">No notifications</div>'}`;$('#ucosClearNotices').onclick=()=>{notices.length=0;renderNotices()}}
 function toggleNotices(){state.notifications=!state.notifications;$('#ucosNoticePanel').classList.toggle('hidden',!state.notifications);if(state.notifications){state.quick=false;$('#ucosQuickPanel').classList.add('hidden');renderNotices()}}
 function updateTray(){const h=UCOS.health();$('#ucosPeerDot').classList.toggle('live',h.peerConnected);$('#ucosPeerTray').title=h.peerConnected?'Paired peer connected':'No paired peer';}
 function updateClock(){$('#ucosClock').textContent=nowTime();$('#ucosDate').textContent=nowDate()}
 
-function enterLab(){state.lab=true;document.body.classList.remove('ucos-os-active');document.body.classList.add('ucos-lab-mode');os.style.display='none';returnBtn.style.display='block';window.scrollTo({top:0,behavior:'instant'});addNotice('Developer Lab','Legacy Super API Lab opened.')}
+function enterLab(){dismissPanels();state.windows.get('camera')?.dispatchEvent(new Event('ucos-hide'));state.lab=true;document.body.classList.remove('ucos-os-active');document.body.classList.add('ucos-lab-mode');os.style.display='none';returnBtn.style.display='block';window.scrollTo({top:0,behavior:'instant'});addNotice('Developer Lab','Legacy Super API Lab opened.')}
 function leaveLab(){state.lab=false;document.body.classList.remove('ucos-lab-mode');document.body.classList.add('ucos-os-active');os.style.display='block';returnBtn.style.display='none';UCOS.refresh();renderHome();updateTray()}
 returnBtn.onclick=leaveLab;
 
@@ -131,13 +159,95 @@ registerApp({id:'network',title:'Network Center',short:'Network',icon:'🌐',des
 
 registerApp({id:'capabilities',title:'Capability Center',short:'APIs',icon:'⚡',description:'Discover and use browser capabilities',keywords:['api','capability','provider','execute'],render:ctx=>{ctx.content.innerHTML=`<div class="ucos-app-toolbar"><input id="capSearch" placeholder="Search capability…"><select id="capDomain"><option value="">All domains</option></select><button id="capRefresh">Refresh</button></div><div id="capSummary" class="ucos-section"></div><div id="capGrid" class="ucos-cap-grid"></div><div class="ucos-section"><h3>Advanced executor</h3><p>This is optional developer-level access. Normal UCOS apps resolve capabilities automatically.</p><div class="ucos-app-toolbar"><select id="capExec"></select><select id="capMode"><option value="auto">Auto</option><option value="local">Local</option><option value="peer">Peer</option></select><select id="capOp"><option>execute</option><option>test</option><option>inspect</option><option>read</option><option>write</option><option>connect</option><option>stream</option></select><button id="capRun">Run</button></div><textarea id="capArgs" class="ucos-code" style="width:100%;min-height:70px">{}</textarea><pre id="capOut" class="ucos-code">Select a capability.</pre></div>`;
  const search=ctx.content.querySelector('#capSearch'),domain=ctx.content.querySelector('#capDomain'),grid=ctx.content.querySelector('#capGrid'),exec=ctx.content.querySelector('#capExec'),summary=ctx.content.querySelector('#capSummary');
- const draw=()=>{UCOS.refresh();const all=UCOS.capabilities.list(),domains=[...new Set(all.map(c=>c.domain))].sort();const prev=domain.value;domain.innerHTML='<option value="">All domains</option>'+domains.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');if(domains.includes(prev))domain.value=prev;const q=search.value.trim().toLowerCase(),rows=all.filter(c=>(!domain.value||c.domain===domain.value)&&(!q||`${c.label} ${c.id} ${c.domain}`.toLowerCase().includes(q))).slice(0,300);const h=UCOS.health();summary.innerHTML=`<div class="ucos-metric-grid"><div class="ucos-metric"><b>${h.capabilities.total}</b><span>Total capabilities</span></div><div class="ucos-metric"><b>${h.providers.length}</b><span>Providers</span></div><div class="ucos-metric"><b>${h.nodes.length}</b><span>Nodes</span></div><div class="ucos-metric"><b>${rows.length}</b><span>Shown</span></div></div>`;grid.innerHTML=rows.map(c=>`<div class="ucos-cap-card"><b>${esc(c.label)}</b><small>${esc(c.domain)} • ${esc(c.id)}</small><small>${esc((c.operations||[]).join(', ')||'execute')}</small><button data-use="${esc(c.id)}">Use</button></div>`).join('')||'<div class="ucos-empty">No capabilities match.</div>';exec.innerHTML=rows.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');for(const b of grid.querySelectorAll('[data-use]'))b.onclick=()=>{exec.value=b.dataset.use;ctx.content.querySelector('#capOut').textContent=safe(UCOS.capabilities.get(b.dataset.use));ctx.content.querySelector('#capOut').scrollIntoView({behavior:'smooth',block:'nearest'})}};
- search.oninput=draw;domain.onchange=draw;ctx.content.querySelector('#capRefresh').onclick=draw;ctx.content.querySelector('#capRun').onclick=async()=>{const out=ctx.content.querySelector('#capOut');try{const args=JSON.parse(ctx.content.querySelector('#capArgs').value||'{}');out.textContent='Executing…';out.textContent=safe(await UCOS.execute({capabilityId:exec.value,operation:ctx.content.querySelector('#capOp').value,args,mode:ctx.content.querySelector('#capMode').value}))}catch(e){out.textContent=e.envelope?safe(e.envelope):`${e.name}: ${e.message}`}};if(ctx.options.query)search.value=ctx.options.query;draw()
+ const out=ctx.content.querySelector('#capOut'),run=ctx.content.querySelector('#capRun');
+ let revision=0;
+ const changed=()=>{
+  revision++;
+  out.textContent=exec.value?'Ready to run '+exec.value+'.':'No matching capability.';
+  run.disabled=!exec.value||Boolean(run.dataset.busy);
+ };
+ exec.onchange=changed;
+ const draw=(preferred=exec.value)=>{const all=UCOS.capabilities.list(),domains=[...new Set(all.map(c=>c.domain))].sort();const prev=domain.value;domain.innerHTML='<option value="">All domains</option>'+domains.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');if(domains.includes(prev))domain.value=prev;const rows=UCOS.capabilities.list({domain:domain.value,query:search.value.trim()});const h=UCOS.health();summary.innerHTML=`<div class="ucos-metric-grid"><div class="ucos-metric"><b>${h.capabilities.total}</b><span>Total capabilities</span></div><div class="ucos-metric"><b>${h.providers.length}</b><span>Providers</span></div><div class="ucos-metric"><b>${h.nodes.length}</b><span>Nodes</span></div><div class="ucos-metric"><b>${rows.length}</b><span>Shown</span></div></div>`;grid.innerHTML=rows.map(c=>`<div class="ucos-cap-card"><b>${esc(c.label)}</b><small>${esc(c.domain)} • ${esc(c.id)}</small><small>${esc((c.operations||[]).join(', ')||'execute')}</small><button data-use="${esc(c.id)}">Use</button></div>`).join('')||'<div class="ucos-empty">No capabilities match.</div>';exec.innerHTML=rows.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');if(rows.some(c=>c.id===preferred))exec.value=preferred;
+  exec.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ grid.onclick=e=>{
+  const button=e.target.closest('[data-use]');
+  if(!button)return;
+  exec.value=button.dataset.use;
+  exec.dispatchEvent(new Event('change',{bubbles:true}));
+  out.textContent=safe(UCOS.capabilities.get(exec.value));
+  exec.scrollIntoView({block:'nearest'});
+ };
+ ctx.win.selectCapability=id=>{
+  domain.value='';
+  search.value=id;
+  draw(id);
+  ctx.content.scrollTop=0;
+ };
+ search.oninput=()=>draw();
+ domain.onchange=()=>draw();
+ ctx.content.querySelector('#capRefresh').onclick=()=>{UCOS.refresh();draw()};
+ run.onclick=async()=>{
+  if(!exec.value||run.dataset.busy)return;
+  const current=revision;
+  run.dataset.busy='true';
+  run.disabled=true;
+  try{
+   const args=JSON.parse(ctx.content.querySelector('#capArgs').value.trim()||'{}');
+   out.textContent='Executing…';
+   const result=await UCOS.execute({capabilityId:exec.value,operation:ctx.content.querySelector('#capOp').value,args,mode:ctx.content.querySelector('#capMode').value});
+   if(current===revision)out.textContent=safe(result);
+  }catch(e){
+   if(current===revision)out.textContent=e.envelope?safe(e.envelope):e.name+': '+e.message;
+  }finally{
+   delete run.dataset.busy;
+   run.disabled=!exec.value;
+   exec.dispatchEvent(new Event('ucos-route'));
+  }
+ };
+ if(ctx.options.query)ctx.win.selectCapability(ctx.options.query);else draw();
 }});
 
 registerApp({id:'terminal',title:'Terminal',short:'Terminal',icon:'>_',description:'UCOS command shell',keywords:['command','cli','console'],render:ctx=>{ctx.content.innerHTML=`<div class="ucos-terminal"><div class="ucos-terminal-log" id="termLog">Super API UCOS shell\nType 'help' for commands.\n</div><div class="ucos-terminal-line"><span>ucos $</span><input id="termInput" autocomplete="off" spellcheck="false"></div></div>`;const log=ctx.content.querySelector('#termLog'),input=ctx.content.querySelector('#termInput');const print=v=>{log.textContent+=`${typeof v==='string'?v:safe(v)}\n`;log.scrollTop=log.scrollHeight};const run=async raw=>{const [cmd,...args]=raw.trim().split(/\s+/);if(!cmd)return;print(`$ ${raw}`);try{switch(cmd.toLowerCase()){case'help':print('help | health | caps [query] | nodes | providers | transports | route <capability> | open <app> | apps | clear | lab');break;case'health':print(UCOS.health());break;case'caps':print(UCOS.capabilities.list({query:args.join(' ')}).slice(0,100).map(c=>({id:c.id,label:c.label,domain:c.domain})));break;case'nodes':print(UCOS.nodes.export());break;case'providers':print(UCOS.providers.list().map(p=>({id:p.id,label:p.label,priority:p.priority})));break;case'transports':print(UCOS.transports.list().map(t=>({id:t.id,label:t.label,kind:t.kind,available:!!t.available?.()})));break;case'route':print(UCOS.route(args.join(' ')));break;case'open':openApp(args[0]);break;case'apps':print([...appRegistry.keys()]);break;case'clear':log.textContent='';break;case'lab':enterLab();break;default:print(`Unknown command: ${cmd}`)}}catch(e){print(`${e.name}: ${e.message}`)}};input.onkeydown=e=>{if(e.key==='Enter'){const v=input.value;input.value='';run(v)}};setTimeout(()=>input.focus(),0)}});
 
-registerApp({id:'camera',title:'Camera',short:'Camera',icon:'📷',description:'Local browser camera',keywords:['photo','video','media'],render:async ctx=>{ctx.content.innerHTML=`<div class="ucos-camera"><video id="camView" autoplay playsinline muted></video><div class="ucos-camera-controls"><button id="camFlip">Flip</button><button class="capture" id="camCapture" title="Capture"></button><button id="camStop">Stop</button></div><div id="camResult"></div></div>`;let stream=null,facing='environment';const video=ctx.content.querySelector('#camView'),result=ctx.content.querySelector('#camResult');const start=async()=>{try{stream?.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}},audio:false});video.srcObject=stream;await video.play().catch(()=>{})}catch(e){result.innerHTML=`<div class="ucos-empty">${esc(e.message)}</div>`}};ctx.content.querySelector('#camFlip').onclick=()=>{facing=facing==='environment'?'user':'environment';start()};ctx.content.querySelector('#camStop').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null};ctx.content.querySelector('#camCapture').onclick=()=>{if(!video.videoWidth)return;const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d').drawImage(video,0,0);c.toBlob(blob=>{if(!blob)return;const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`ucos-photo-${Date.now()}.jpg`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);ctx.notice('Camera','Photo captured and download requested.')},'image/jpeg',.82)};ctx.setCleanup(()=>stream?.getTracks().forEach(t=>t.stop()));await start()}});
+registerApp({id:'camera',title:'Camera',short:'Camera',icon:'📷',description:'Local browser camera',keywords:['photo','video','media'],render:async ctx=>{ctx.content.innerHTML=`<div class="ucos-camera"><video id="camView" autoplay playsinline muted></video><div class="ucos-camera-controls"><button id="camFlip">Flip</button><button class="capture" id="camCapture" title="Capture"></button><button id="camStop">Stop</button></div><div id="camResult"></div></div>`;let stream=null,facing='environment';const video=ctx.content.querySelector('#camView'),result=ctx.content.querySelector('#camResult'); const toggle=ctx.content.querySelector('#camStop'),flip=ctx.content.querySelector('#camFlip'),capture=ctx.content.querySelector('#camCapture');
+ let generation=0;
+ const release=source=>source?.getTracks().forEach(track=>track.stop());
+ function stop(message='Camera stopped.'){
+  generation++;
+  release(stream);
+  stream=null;
+  video.srcObject=null;
+  capture.disabled=flip.disabled=true;
+  toggle.textContent='Start';
+  result.textContent=message;
+ }
+ async function start(){
+  stop('Starting camera…');
+  const request=generation;
+  toggle.textContent='Stop';
+  try{
+   if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera access is unavailable in this browser.');
+   const source=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}},audio:false});
+   if(request!==generation||!ctx.win.isConnected){release(source);return}
+   stream=source;
+   video.srcObject=source;
+   for(const track of source.getTracks())track.addEventListener('ended',()=>{
+    if(request===generation)stop('Camera disconnected.');
+   },{once:true});
+   await video.play();
+   if(request!==generation)return;
+   capture.disabled=flip.disabled=false;
+   result.textContent='';
+  }catch(e){if(request===generation)stop(e.message)}
+ }
+ flip.onclick=()=>{facing=facing==='environment'?'user':'environment';start()};
+ toggle.onclick=()=>toggle.textContent==='Start'?start():stop();
+ capture.onclick=()=>{
+  if(!stream||!video.videoWidth){result.textContent='Wait for the preview before capturing.';return}
+const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d').drawImage(video,0,0);c.toBlob(blob=>{if(!blob)return;const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`ucos-photo-${Date.now()}.jpg`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);ctx.notice('Camera','Photo captured and download requested.')},'image/jpeg',.82)};ctx.setCleanup(()=>stop());
+ ctx.win.addEventListener('ucos-hide',()=>stop());
+ await start()}});
 
 registerApp({id:'flows',title:'Flows',short:'Flows',icon:'⤳',description:'Compose capability actions into workflows',keywords:['automation','pipeline','workflow'],render:ctx=>{const flows=[{id:'health',title:'System Health',desc:'Refresh fabric and collect health snapshot',run:async()=>{UCOS.refresh();return UCOS.health()}},{id:'peer',title:'Peer Handshake',desc:'Advertise capabilities and ping the connected peer',run:async()=>({advertised:UCOS.sendAdvertisement(),ping:await UCOS.ping()})},{id:'storage',title:'Storage Check',desc:'Inspect available UCOS storage adapters',run:async()=>globalThis.SuperApiUCOSStorage?.health?.()||{}},{id:'network',title:'Network Snapshot',desc:'Collect online state and connection hints',run:async()=>{const c=navigator.connection||{};return{online:navigator.onLine,effectiveType:c.effectiveType,rtt:c.rtt,downlink:c.downlink,peerConnected:UCOS.health().peerConnected}}}];ctx.content.innerHTML=`<div class="ucos-section"><h3>Capability flows</h3><p>These are composable OS-level workflows. They use the UCOS fabric instead of exposing raw API panels.</p><div class="ucos-list">${flows.map(f=>`<div class="ucos-list-row"><span>⤳</span><span class="grow"><b>${esc(f.title)}</b><small>${esc(f.desc)}</small></span><button data-flow="${f.id}">Run</button></div>`).join('')}</div></div><pre id="flowOut" class="ucos-code">Choose a flow.</pre>`;for(const b of ctx.content.querySelectorAll('[data-flow]'))b.onclick=async()=>{const out=ctx.content.querySelector('#flowOut'),f=flows.find(x=>x.id===b.dataset.flow);try{out.textContent='Running…';out.textContent=safe(await f.run());ctx.notice('Flow completed',f.title)}catch(e){out.textContent=`${e.name}: ${e.message}`;ctx.notice('Flow failed',e.message,'error')}}}});
 
@@ -146,6 +256,9 @@ registerApp({id:'settings',title:'Settings',short:'Settings',icon:'⚙',descript
 registerApp({id:'devlab',title:'Developer Lab',short:'Dev',icon:'🛠',description:'Full legacy Super API explorer and diagnostics',keywords:['developer','api lab','peer','scanner'],render:()=>{}});
 registerApp({id:'about',title:'About UCOS',icon:'ⓘ',description:'Architecture and runtime information',render:ctx=>{const h=UCOS.health();ctx.content.innerHTML=`<div class="ucos-section"><h3>Super API UCOS</h3><p>A browser-native Universal Capability OS built above the browser security/runtime layer. It discovers, normalizes, routes and composes local and peer capabilities without pretending browser protections can be bypassed.</p></div><pre class="ucos-code">${esc(safe(h))}</pre>`}});
 
-function init(){renderRail();renderDock();renderHome();renderNotices();updateTray();updateClock();setInterval(updateClock,30000);$('#ucosGlobalSearch').onclick=openLauncher;$('#ucosLauncherSearch').oninput=renderLauncher;$('#ucosLauncherOverlay').addEventListener('pointerdown',e=>{if(e.target===$('#ucosLauncherOverlay'))closeLauncher()});$('#ucosQuickTray').onclick=()=>toggleQuick();$('#ucosPeerTray').onclick=()=>openApp('devices');$('#ucosNoticeTray').onclick=toggleNotices;document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.code==='Space'){e.preventDefault();state.launcher?closeLauncher():openLauncher()}else if(e.key==='Escape'){if(state.launcher)closeLauncher();if(state.quick)toggleQuick(false);if(state.notifications){state.notifications=false;$('#ucosNoticePanel').classList.add('hidden')}}});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installPrompt=e;addNotice('Install available','UCOS can be installed as a standalone web app.')});window.addEventListener('online',()=>{UCOS.refresh();updateTray();renderHome();addNotice('Network','Back online.')});window.addEventListener('offline',()=>{UCOS.refresh();updateTray();renderHome();addNotice('Network','Browser reports offline.','warn')});UCOS.events.addEventListener('nodes',()=>{updateTray();renderHome()});UCOS.events.addEventListener('capabilities',()=>renderHome());UCOS.events.addEventListener('telemetry',e=>{const d=e.detail||{};if(d.status==='error')addNotice('Capability execution failed',d.error||d.capabilityId||'Unknown error','error')});setTimeout(()=>{$('#ucosBoot').classList.add('done');setTimeout(()=>$('#ucosBoot')?.remove(),350);state.booted=true},480);addNotice('UCOS ready',`${UCOS.health().capabilities.total} capabilities discovered on this node.`)}
+function init(){renderRail();renderDock();renderHome();renderNotices();updateTray();updateClock();setInterval(updateClock,30000);$('#ucosGlobalSearch').onclick=openLauncher;$('#ucosLauncherSearch').oninput=renderLauncher;
+ $('#ucosLauncherSearch').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing)$('#ucosLauncherBody button')?.click();
+ };$('#ucosLauncherOverlay').addEventListener('pointerdown',e=>{if(e.target===$('#ucosLauncherOverlay'))closeLauncher()});$('#ucosQuickTray').onclick=()=>toggleQuick();$('#ucosPeerTray').onclick=()=>openApp('devices');$('#ucosNoticeTray').onclick=toggleNotices;document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.code==='Space'){e.preventDefault();state.launcher?closeLauncher():openLauncher()}else if(e.key==='Escape'){if(state.launcher)closeLauncher();if(state.quick)toggleQuick(false);if(state.notifications){state.notifications=false;$('#ucosNoticePanel').classList.add('hidden')}}});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installPrompt=e;addNotice('Install available','UCOS can be installed as a standalone web app.')});window.addEventListener('online',()=>{UCOS.refresh();updateTray();renderHome();addNotice('Network','Back online.')});window.addEventListener('offline',()=>{UCOS.refresh();updateTray();renderHome();addNotice('Network','Browser reports offline.','warn')});UCOS.events.addEventListener('nodes',()=>{updateTray();renderHome()});UCOS.events.addEventListener('capabilities',()=>renderHome());UCOS.events.addEventListener('telemetry',e=>{const d=e.detail||{};if(d.status==='error')addNotice('Capability execution failed',d.error||d.capabilityId||'Unknown error','error')});setTimeout(()=>{$('#ucosBoot').classList.add('done');setTimeout(()=>$('#ucosBoot')?.remove(),350);state.booted=true},480);addNotice('UCOS ready',`${UCOS.health().capabilities.total} capabilities discovered on this node.`)}
 init();
 })();
