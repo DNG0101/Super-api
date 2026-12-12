@@ -161,6 +161,7 @@
     for(let i=0;i<20&&!records;i++)await wait(50);observer.disconnect();await root.removeEntry(name).catch(()=>{});return {observed:!!records,records};
   });
 
+  for(const [id,entry] of E)window.SuperApiLocalExtensions?.register(id,()=>entry.fn());
   const previous=window.SUPER_API_EXT_HANDLE;
   window.SUPER_API_EXT_HANDLE=async(channel,msg)=>{
     if(!msg?.action?.startsWith('ext:emerging-')) return typeof previous==='function'?previous(channel,msg):undefined;

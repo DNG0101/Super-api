@@ -145,6 +145,7 @@
     const ch=new MessageChannel(); const p=timeout(new Promise((resolve,reject)=>{ch.port1.onmessage=e=>resolve(e.data);ch.port1.onmessageerror=reject;}),3000,'Service worker reply'); target.postMessage({type:'super-api-ping',time:Date.now()},[ch.port2]); return p;
   });
 
+  for(const [id,entry] of D)window.SuperApiLocalExtensions?.register(id,()=>entry.fn());
   const oldHandle=window.SUPER_API_EXT_HANDLE;
   window.SUPER_API_EXT_HANDLE=async (channel,msg)=>{
     if(!msg?.action?.startsWith('ext:deep-')) return typeof oldHandle==='function' ? oldHandle(channel,msg) : undefined;

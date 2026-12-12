@@ -7,6 +7,7 @@
   const MAX_HANDLES = 512;
   const RPC_ACTION = 'ext:webidl-rpc';
   const SUMMARY_ACTION = 'ext:interface-harness-summary';
+  window.SuperApiLocalExtensions?.register(SUMMARY_ACTION,async()=>{if(!definitions.length)await loadInventory();return summary()});
 
   const INSTANCE_PATHS = {
     Navigator: 'navigator', NavigatorUAData: 'navigator.userAgentData', Document: 'document', Screen: 'screen', ScreenOrientation: 'screen.orientation',

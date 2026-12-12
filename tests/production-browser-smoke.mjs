@@ -16,6 +16,60 @@ try{
  if(v63?.read!=='ok2'||v63?.json?.v!==63)throw new Error('Production VFS v6.3 probe failed');if(!v63?.vaultRoundTrip||v63?.vault?.algorithm!=='AES-GCM'||v63?.vault?.keyExtractable!==false||v63?.vault?.transactionalRotation!==true||v63?.rotated?.transactional!==true)throw new Error('Production transactional encrypted vault probe failed');if((v63?.manifestCount||0)<10)throw new Error('Production runtime system manifests missing');if(!v63?.fabric?.version)throw new Error('Production fabric health missing');if(!v63?.identity?.deviceId?.startsWith('dev-'))throw new Error('Production cryptographic identity missing');
  if(v63?.runtime?.version!==6.3||v63?.runtime?.operationScopedGrants!==true||v63?.runtime?.singletonEnforced!==true||v63?.runtime?.autoRestartBounded!==true||v63?.integration?.version!==5||v63?.v6Version!=='6.3'||v63?.packages?.version!=='6.3.0'||v63?.security?.version!==6)throw new Error(`Production UCOS v6.3 health missing: ${JSON.stringify({runtime:v63?.runtime,integration:v63?.integration?.version,v6:v63?.v6Version,packages:v63?.packages})}`);
  if(v63?.lifecycle?.version!==6.3||v63?.lifecycle?.ready!==true||v63?.lifecycle?.bootScope!=='tab-session'||v63?.lifecycle?.errorDomains!==true)throw new Error('Production lifecycle/error-domain recovery missing');if(v63?.workflows?.eventDriven!==true||v63?.workflows?.maxTriggerConcurrency!==4)throw new Error('Production workflow recursion/concurrency guard missing');if(v63?.vfs?.descendantTransferGuard!==true||v63?.vfs?.rootTraversalGuard!==true||v63?.vfs?.collisionSafeTrash!==true||v63?.vfs?.atomicWrites!==true||v63?.vfs?.persistentMountRegistry!==true||!v63?.traversalBlocked)throw new Error('Production VFS hardening missing');if(v63?.storage?.revisionConsistent!==true||v63?.storage?.tombstones!==true||v63?.storage?.readRepair!==true||v63?.storage?.opfsCollisionSafeNames!==true)throw new Error('Production storage revision consistency hardening missing');if(v63?.packages?.transactionalInstall!==true||v63?.packages?.transactionalUninstall!==true||v63?.packages?.publisherSignatures!==true)throw new Error('Production package lifecycle hardening missing');if(v63?.securePeer?.legacyDowngradeRequiresOptIn!==true||v63?.securePeer?.notifications!==true||v63?.securePeer?.cancellableRequests!==true||v63?.securePeer?.asyncIngressIsolated!==true)throw new Error('Production signed-peer transport hardening missing');if(v63?.fabric?.providerAccurateStatus!==true||v63?.fabric?.cancellationPropagation!==true)throw new Error('Production capability fabric status/cancellation hardening missing');if(v63?.update?.cache?.current!=='super-api-ucos-v29'||v63?.update?.cache?.previous!=='super-api-ucos-v28')throw new Error('Production staged asset generations missing');
+ const modules=await evaluate(`(async()=>{
+   const assert=(ok,label)=>{if(!ok)throw new Error('Module check failed: '+label)};
+   const fabric=window.SuperApiUCOS,local=window.SuperApiLocalExtensions;
+   const session=document.querySelector('#allowRequests');
+   assert(!session.checked,'expected a fresh session');
+   fabric.refresh();
+   const extensions=fabric.capabilities.list().map(c=>c.metadata?.action).filter(id=>id?.startsWith('ext:'));
+   const missing=extensions.filter(id=>!local.has(id));
+   assert(extensions.length>=50&&!missing.length,'missing local handlers '+missing.join(','));
+   const samples=['cache-storage','opfs','permissions-policy','deep-webcodecs','latest-fetch-abort-reason','network-capabilities','network-timing','wireless-radio'];
+   for(const name of samples){
+     const env=await fabric.execute({capabilityId:'action:ext:'+name,operation:'execute',mode:'local',args:{}});
+     assert(env.ok&&env.result!=null,name);
+   }
+   assert(!session.checked,'local execution changed peer consent');
+   const denied=await new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(new Error('Peer denial timeout')),3000);
+     const channel={readyState:'open',send(data){clearTimeout(timer);resolve(typeof data==='string'?JSON.parse(data):data)}};
+     window.SUPER_API_EXT_HANDLE(channel,{id:'consent-check',action:'ext:cache-storage',type:'request'});
+   });
+   assert(denied.type==='error'&&/authoriz|session/i.test(denied.error),'peer authorization');
+   const fs=window.SuperApiUCOSVFS;
+   const name='smoke-'+crypto.randomUUID(),path='/home/'+name;
+   await fs.createEntry('/home',name,'file','keep me');
+   const blocked=async fn=>{try{await fn();return false}catch{return true}};
+   assert(await blocked(()=>fs.createEntry('/home',name)),'duplicate creation');
+   assert(await blocked(()=>fs.createEntry('/home','../outside')),'invalid entry name');
+   await fs.createEntry('/home',name+'-other','file','other');
+   assert(await blocked(()=>fs.rename(path,name+'-other')),'rename collision');
+   assert(await fs.readText(path)==='keep me'&&await fs.readText(path+'-other')==='other','original files retained');
+   await fs.remove(path+'-other');
+   await fs.trash(path);
+   const entry=(await fs.list('/home/.Trash')).find(item=>item.name.endsWith('-'+name));
+   assert(entry&&!await fs.exists(path),'trash');
+   await fs.restoreToHome(entry.path);
+   assert(await fs.readText(path)==='keep me','restore');
+   await fs.remove(path);
+   const root=await navigator.storage.getDirectory();
+   const folder=await root.getDirectoryHandle(name,{create:true});
+   await fs.mountDirectory(name,folder);
+   assert((await fs.list('/mounts')).some(item=>item.mountRoot&&item.name===name),'mount listing');
+   await fs.unmount(name);
+   await root.removeEntry(name);
+   const centers=['showApps','showTasks','showPermissions','showWorkflows','showUpdates'];
+   for(const key of centers){
+     await window.SuperApiUCOSV6[key]();
+     const panel=document.querySelector('.ucos-v6-modal');
+     assert(panel?.querySelector('h2')&&panel.textContent.length>15,key);
+     const close=[...panel.querySelectorAll('button')].find(b=>b.textContent==='Close');
+     close.click();await Promise.resolve();
+     assert(!panel.isConnected,key+' close');
+   }
+   return {extensions:extensions.length,samples,centers,files:true,peerDenied:true};
+ })()`,{awaitPromise:true,timeout:30000});
  const systemApps=await evaluate(`(async()=>{for(const id of ['files','devices','settings']){const trigger=document.querySelector('[data-open-app="'+id+'"]');if(!trigger)return{error:'missing-trigger-'+id};trigger.click();await new Promise(r=>setTimeout(r,120))}return{files:!!document.querySelector('.ucos-window[data-app-id="files"] [data-ucos-v5-files]'),devices:!!document.querySelector('.ucos-window[data-app-id="devices"] [data-ucos-v5-devices]'),settings:!!document.querySelector('.ucos-window[data-app-id="settings"] [data-ucos-v5-settings]'),appsTray:!!document.querySelector('#ucosAppsTray')}})()`,{awaitPromise:true,timeout:5000});if(systemApps?.error||!systemApps?.files||!systemApps?.devices||!systemApps?.settings||!systemApps?.appsTray)throw new Error(`Production UCOS system app integration missing: ${JSON.stringify(systemApps)}`);
  const offlineAssets = await evaluate(`(async () => {
    if (!navigator.serviceWorker.controller) throw new Error('Page is not controlled');
@@ -47,5 +101,5 @@ try{
    } finally { iframe.remove(); }
    return {frameIsolation:true, stabilityCached:true};
  })()`, {awaitPromise:true, timeout:10000});
- if(exceptions.length)throw new Error(`Uncaught runtime exception(s): ${JSON.stringify(exceptions.slice(0,5))}`);const pendingNetwork=[...network.values()].filter(x=>!x.finished).map(({url,type})=>({url,type})),failedNetwork=[...network.values()].filter(x=>x.failed).map(({url,type,errorText})=>({url,type,errorText}));console.log(JSON.stringify({status:'PRODUCTION_BROWSER_PASS',targetUrl,state,offlineAssets,responsiveness:pong,capability,v63,systemApps,exceptions:exceptions.length,pendingNetwork,failedNetwork},null,2));
+ if(exceptions.length)throw new Error(`Uncaught runtime exception(s): ${JSON.stringify(exceptions.slice(0,5))}`);const pendingNetwork=[...network.values()].filter(x=>!x.finished).map(({url,type})=>({url,type})),failedNetwork=[...network.values()].filter(x=>x.failed).map(({url,type,errorText})=>({url,type,errorText}));console.log(JSON.stringify({status:'PRODUCTION_BROWSER_PASS',targetUrl,state,offlineAssets,modules,responsiveness:pong,capability,v63,systemApps,exceptions:exceptions.length,pendingNetwork,failedNetwork},null,2));
 }finally{try{ws.close()}catch{}}

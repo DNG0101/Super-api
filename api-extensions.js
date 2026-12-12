@@ -312,6 +312,7 @@
 
   function send(ch,payload){try{if(ch?.readyState==='open')ch.send(JSON.stringify(payload));}catch{}}
 
+  for(const [id,entry] of EXT)window.SuperApiLocalExtensions?.register(id,()=>entry.fn());
   window.SUPER_API_EXT_HANDLE = async (channel,msg) => {
     if(extRole!=='host') return send(channel,{type:'error',action:msg.action,id:msg.id,error:'This peer is not in Controlled peer mode.'});
     if(!$('#allowRequests')?.checked) return send(channel,{type:'error',action:msg.action,id:msg.id,error:'Single session authorization is OFF on the controlled peer.'});
