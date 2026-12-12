@@ -54,7 +54,7 @@
   add('file-read','File System: choose and read a file',async()=>{
     let file;
     if(globalThis.showOpenFilePicker){const [h]=await showOpenFilePicker();file=await h.getFile();}
-    else {file=await new Promise((resolve,reject)=>{const i=document.createElement('input');i.type='file';i.onchange=()=>i.files?.[0]?resolve(i.files[0]):reject(new Error('No file selected'));i.click();});}
+    else {file=await new Promise((resolve,reject)=>{const i=document.createElement('input');i.type='file';i.oncancel=()=>reject(new DOMException('File selection cancelled','AbortError'));i.onchange=()=>i.files?.[0]?resolve(i.files[0]):reject(new Error('No file selected'));i.click();});}
     const slice=file.slice(0,65536); let preview=null; try{preview=await slice.text();preview=preview.slice(0,1000);}catch{}
     return {name:file.name,size:file.size,type:file.type,lastModified:file.lastModified,preview};
   });
@@ -174,7 +174,7 @@
     for(const a of D.values()){
       const c=document.createElement('article');c.className='cap';c.innerHTML='<div class="category">Deep call</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable</span><span class="policy safe">SESSION</span></div>';
       c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Exercises a deeper path of this Web API. Native browser UI may still be required.';
-      const b=document.createElement('button');b.textContent='Deep test';b.onclick=async()=>{try{log('Local deep action:',a.label);const r=await a.fn();log(`${a.label} result:`,serialize(r));}catch(e){log(`${a.label} error:`,e?.message||String(e));}};c.appendChild(b);root.appendChild(c);
+      const b=document.createElement('button');b.textContent='Deep test';c.appendChild(b);window.SuperApiLocalExtensions.bind(b,a);root.appendChild(c);
     }
     extPanel.appendChild(root);
   }

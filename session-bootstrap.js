@@ -148,12 +148,13 @@
     const runnable = [];
     const detectedOnly = [];
 
-    for (const name of catalogNames) {
+    const expected=JSON.parse($('#catalog')?.dataset.expected||'null')||catalogNames;
+    for (const name of expected) {
       const card = byName.get(name);
       if (!card) { missing.push(name); continue; }
       const buttons = [...card.querySelectorAll('button')];
       const detected = !card.querySelector('.status')?.classList.contains('bad');
-      if (buttons.length) runnable.push(name);
+      if (buttons.some(b=>!b.disabled||b.getAttribute('aria-busy')==='true')) runnable.push(name);
       else if (detected) detectedOnly.push(name);
     }
 
@@ -161,6 +162,7 @@
     const text = [
       `Catalog entries: ${catalogNames.length}`,
       `Cards rendered: ${cards.length}`,
+      `Hidden by filters: ${catalogNames.length-expected.length}`,
       `Entries with executable UI call: ${runnable.length}`,
       `Detected but no executable UI call: ${detectedOnly.length}`,
       `Missing rendered cards: ${missing.length}`,
