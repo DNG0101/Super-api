@@ -1,7 +1,7 @@
-const CACHE='super-api-ucos-v28';
-const PREVIOUS='super-api-ucos-v27';
+const CACHE='super-api-ucos-v29';
+const PREVIOUS='super-api-ucos-v28';
 const CORE=['./','./index.html','./app.js','./catalog.js','./peer-hook.js','./session-consent.js','./api-extensions.js','./deep-api-tests.js','./session-bootstrap.js','./runtime-surface.js','./emerging-apis.js','./realm-scanners.js','./mdn-live-index.js','./interface-harness.js','./latest-platform.js','./modules/realm-rpc.js','./modules/universal-core.js','./modules/universal-api.js','./modules/universal-api-v2.js','./modules/network-signal-core.js','./modules/network-signal.js','./modules/wireless-radio-core.js','./modules/wireless-radio.js','./modules/capability-os-core.js','./modules/capability-os.js','./modules/ucos-fabric-core.js','./modules/ucos-storage.js','./modules/ucos-fabric.js','./modules/ucos-lifecycle.js','./modules/ucos-security-core.js','./modules/ucos-security.js','./modules/ucos-vault.js','./modules/ucos-secure-peer.js','./modules/ucos-runtime-core.js','./modules/ucos-vfs.js','./modules/ucos-package-core.js','./modules/ucos-packages.js','./modules/ucos-workflow-core.js','./modules/ucos-workflows.js','./modules/ucos-runtime.js','./modules/ucos-shell.js','./modules/ucos-v4-integration.js','./modules/ucos-update.js','./modules/ucos-v5-integration.js','./modules/ucos-v6-integration.js','./modules/ucos-functional-ui.js','./modules/ucos-jobs.js','./modules/ucos-stability.js','./runtime/app-frame.html','./runtime/app-frame.js','./workers/realm-rpc-sw.js','./manifest.webmanifest','./icon.svg'];
-self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)))});
+self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE.map(path => new Request(new URL(path, self.registration.scope), {cache:'reload'})))))});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const k of await caches.keys()){if(k.startsWith('super-api-peer-lab-'))await caches.delete(k);else if(k.startsWith('super-api-ucos-')&&k!==CACHE&&k!==PREVIOUS)await caches.delete(k)}await self.clients.claim()})())});
 const JOB_DB='super-api-ucos-sw',JOB_STORE='jobs',SETTINGS_STORE='settings',SUPPORTED_JOB_TYPES=new Set(['notify-clients']),MAX_JOB_BYTES=64*1024,MAX_JOBS=256,JOB_TTL_MS=24*60*60*1000,JOB_LEASE_MS=30000;
 let jobDbPromise=null;
@@ -13,7 +13,7 @@ const coreUrls = new Set(CORE.map(path => new URL(path, scope).href));
 const indexUrl = new URL('./index.html', scope).href;
 
 async function previousAvailable() {
-  // v27 could overwrite index.html with an iframe. Its root entry is intact.
+  // The root document is the installation snapshot for this generation.
   return await caches.has(PREVIOUS) && !!await caches.match(scope, {cacheName: PREVIOUS});
 }
 
@@ -44,7 +44,8 @@ async function serveAsset(request, key) {
   }
   let response;
   try {
-    response = await fetch(request);
+    // Revalidate even when the browser still considers the previous deployment fresh.
+    response = await fetch(request, {cache:'no-cache'});
   } catch (error) {
     const hit = await cached();
     if (hit) return hit;
