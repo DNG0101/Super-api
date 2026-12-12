@@ -62,5 +62,21 @@ try{
    assert(stopped===2,'camera close');
   }finally{media.getUserMedia=original}
  })()`,{awaitPromise:true,timeout:15000});
+ await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ try{
+  await evalJs(`(()=>{
+   const q=s=>document.querySelector('#ucosOS '+s);
+   q('#ucosDock [data-open-app="files"]').click();
+   const home=q('#ucosDockHome'),rect=home.getBoundingClientRect();
+   if(!rect.width||document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)!==home)
+    throw new Error('Mobile Home control is unreachable');
+   home.click();
+   if(q('.ucos-window:not(.minimized)'))throw new Error('Mobile Home did not minimize windows');
+   q('#ucosDock [data-open-app="files"]').click();
+   const files=q('.ucos-window[data-app-id="files"]:not(.minimized)');
+   if(!files)throw new Error('Mobile Files restore failed');
+   files.querySelector('[data-close]').click();
+  })()`);
+ }finally{await send('Emulation.clearDeviceMetricsOverride')}
  if(!result?.pass)throw new Error('functional result missing');if(exceptions.length)throw new Error('uncaught runtime exception(s): '+exceptions.slice(0,3).join(' | '));console.log(JSON.stringify({status:'UCOS_FUNCTIONAL_PASS',...result},null,2));
 }finally{try{ws.close()}catch{}}
