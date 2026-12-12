@@ -25,7 +25,8 @@
 
   let definitions = [];
   let selectedDefinition = null;
-  let selectedParsed = null;
+  let selectionVersion=0;
+  let constructed=null;
   let selectedRuntime = null;
   let runtimeIndex = new Map();
   let handleCounter = 0;
@@ -151,7 +152,7 @@
   }
 
   async function fetchJson(url) {
-    const response = await fetch(url,{cache:'no-store'});
+    const response = await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)});
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
     return response.json();
   }
@@ -210,34 +211,76 @@
   async function loadInventory(){
     $('#ifaceStatus').textContent='Loading W3C Webref WebIDL master index + browser runtime map…';buildRuntimeIndex();const index=await fetchJson(WEBREF_INDEX);
     definitions=Object.entries(index).map(([name,meta])=>({name,type:meta.type||'unknown',parsed:meta.parsed||null,fragment:meta.fragment||null,runtime:findRuntime(name)})).sort((a,b)=>a.name.localeCompare(b.name));
+    $('#ifaceExport').disabled=!definitions.length;
     refreshTypeOptions();renderDefinitions();const result=summary();$('#ifaceStatus').textContent=safe(result);log('WebIDL inventory loaded:',result);return result;
   }
 
   function filteredDefinitions(){const q=($('#ifaceFilter')?.value||'').trim().toLowerCase(),type=$('#idlType')?.value||'',mode=$('#ifaceMode')?.value||'';return definitions.filter(d=>{if(q&&!`${d.name} ${d.type} ${d.runtime.instancePath||''}`.toLowerCase().includes(q))return false;if(type&&d.type!==type)return false;if(mode==='global'&&!d.runtime.global)return false;if(mode==='instance'&&!d.runtime.instance)return false;if(mode==='runtime'&&!(d.runtime.global||d.runtime.instance))return false;if(mode==='spec-only'&&(d.runtime.global||d.runtime.instance))return false;return true;});}
 
   function renderDefinitions(){
+    if(!definitions.length)return;
     const root=$('#ifaceResults');if(!root)return;const rows=filteredDefinitions();root.innerHTML='';
     for(const d of rows.slice(0,1400)){const card=document.createElement('article');card.className='cap';card.innerHTML='<div class="category">W3C Webref WebIDL</div><h3></h3><div class="meta"></div><div class="line"><span class="status"></span><span class="policy safe"></span></div>';card.querySelector('h3').textContent=d.name;const r=d.runtime,mapping=r.global?'Window/global exposed':r.instance?`instance @ ${r.instancePath}`:'not exposed in this Window realm';card.querySelector('.meta').textContent=`${d.type} • ${mapping} • ${r.staticMembers.filter(m=>m.kind==='method').length+r.prototypeMembers.filter(m=>m.kind==='method').length} reflected method(s)`;const st=card.querySelector('.status');st.textContent=r.global||r.instance?'● runtime mapped':'○ spec definition';st.classList.add(r.global||r.instance?'ok':'warn');card.querySelector('.policy').textContent=r.global||r.instance?'LOCAL + SESSION RPC':'SPEC';const b=document.createElement('button');b.textContent='Inspect WebIDL';b.onclick=()=>inspectDefinition(d).catch(e=>{$('#ifaceSelected').textContent=`${e.name}: ${e.message}`;log('WebIDL inspect error:',e.message);});card.appendChild(b);root.appendChild(card);}
+    if(!rows.length)root.textContent='No matching definitions. Clear search or change the filters.';
     if(rows.length>1400){const n=document.createElement('p');n.className='mini';n.textContent=`Showing 1400 of ${rows.length}. Use search/type/runtime filters to narrow the standards inventory.`;root.appendChild(n);}$('#ifaceStatus').textContent=safe({...summary(),filteredDefinitions:rows.length});
   }
 
-  function populateRuntimeControls(runtime){const ms=$('#ifaceMethod'),ps=$('#ifaceProperty');if(ms)ms.innerHTML='';if(ps)ps.innerHTML='';if(!runtime)return;for(const m of runtime.staticMembers.filter(m=>m.kind==='method')){const o=document.createElement('option');o.value=`static:${m.name}`;o.textContent=`static • ${m.name}`;ms?.appendChild(o);}for(const m of runtime.prototypeMembers.filter(m=>m.kind==='method')){const o=document.createElement('option');o.value=`instance:${m.name}`;o.textContent=`instance • ${m.name}`;ms?.appendChild(o);}for(const m of unique([...runtime.staticMembers,...runtime.prototypeMembers].filter(m=>m.kind!=='method').map(m=>m.name))){const o=document.createElement('option');o.value=m;o.textContent=m;ps?.appendChild(o);}}
-
-  async function inspectDefinition(d){
-    selectedDefinition=d;selectedRuntime=findRuntime(d.name);selectedParsed=d.parsed?await fetchJson(`${WEBREF_PARSED_BASE}${d.parsed}`):null;
-    const info=selectedParsed?parseIdl(selectedParsed):{fragments:[],exposures:[],secureContext:false,attributes:[],operations:[],constants:[],members:[],constructors:[],includes:[],iterable:[],specs:[],specUrls:[]};const comparison=runtimeComparison(info,selectedRuntime);
-    $('#ifaceGlobal').value=selectedRuntime.global?d.name:'';$('#ifaceInstancePath').value=selectedRuntime.instancePath||'';$('#remoteDefinition').value=d.name;populateRuntimeControls(selectedRuntime);
-    $('#ifaceSelected').textContent=safe({definition:{name:d.name,type:d.type,parsed:d.parsed,fragment:d.fragment},webidl:{exposed:info.exposures,secureContext:info.secureContext,constructors:info.constructors,attributes:info.attributes,operations:info.operations,constants:info.constants,membersWithOrigins:info.members,includes:info.includes,iterable:info.iterable,specs:info.specs,specUrls:info.specUrls},runtime:selectedRuntime,comparison,rawFragments:info.fragments});
-    $('#ifaceCallResult').textContent=`Selected ${d.name}. WebIDL graph includes ${info.fragments.length} defining/partial/inherited/mixin fragment(s). ${comparison.missingFromRuntime.length} IDL member(s) are not exposed on the mapped runtime object in this browser.`;log('WebIDL definition inspected:',d.name,{type:d.type,fragments:info.fragments.length,exposures:info.exposures,missingFromRuntime:comparison.missingFromRuntime.length});
+  function populateRuntimeControls(runtime){
+    const methods=$('#ifaceMethod'),properties=$('#ifaceProperty');
+    methods.replaceChildren();properties.replaceChildren();
+    for(const [scope,members] of [['static',runtime.staticMembers],['instance',runtime.prototypeMembers]]){
+      for(const m of members){
+        if(m.name.startsWith('Symbol(')||['prototype','arguments','caller','__proto__'].includes(m.name))continue;
+        const select=m.kind==='method'?methods:properties;
+        select.add(new Option(scope+' • '+m.name,scope+':'+m.name));
+      }
+    }
+    $('#ifaceRead').disabled=!properties.length;
+    $('#ifaceCall').disabled=!methods.length;
+    $('#ifaceConstruct').disabled=!runtime.constructable;
   }
 
-  function runtimeTarget(scope){if(!selectedDefinition||!selectedRuntime)throw new Error('Inspect a WebIDL definition first.');if(scope==='static'){if(!(selectedDefinition.name in globalThis))throw new Error(`${selectedDefinition.name} is not a runtime global.`);return globalThis[selectedDefinition.name];}const override=($('#ifaceInstancePath')?.value||'').trim();if(override)return resolvePath(override);if(selectedRuntime.instancePath)return resolvePath(selectedRuntime.instancePath);throw new Error('No runtime instance is mapped. Create one through a constructor/method and use its returned handle in session RPC, or use a dedicated API test.');}
+  async function inspectDefinition(d){
+    const version=++selectionVersion;
+    constructed=null;
+    selectedDefinition=d;selectedRuntime=findRuntime(d.name);
+    $('#ifaceSelected').textContent='Inspecting '+d.name+'…';
+    $('#ifaceCallResult').textContent='Selected '+d.name;
+    $('#ifaceGlobal').value=selectedRuntime.global?d.name:'';
+    $('#ifaceInstancePath').value=selectedRuntime.instancePath||'';
+    $('#remoteDefinition').value=d.name;
+    populateRuntimeControls(selectedRuntime);
+    $('#ifaceSelected').closest('details').open=true;
+    $('#ifaceGlobal').scrollIntoView({block:'center'});
+    let selectedParsed=null,loadError=null;
+    try{
+      if(d.parsed)selectedParsed=typeof d.parsed==='string'?await fetchJson(WEBREF_PARSED_BASE+d.parsed):d.parsed;
+    }catch(error){loadError='WebIDL details unavailable. Runtime inspection is still available. '+error.message}
+    if(version!==selectionVersion)return;
+    const info=selectedParsed?parseIdl(selectedParsed):{fragments:[],exposures:[],secureContext:false,attributes:[],operations:[],constants:[],members:[],constructors:[],includes:[],iterable:[],specs:[],specUrls:[]};const comparison=runtimeComparison(info,selectedRuntime);
 
-  async function callSelectedMethod(){const value=$('#ifaceMethod')?.value;if(!value)throw new Error('No runtime method is available for this selected definition.');const args=JSON.parse($('#ifaceArgs')?.value||'[]');if(!Array.isArray(args))throw new Error('Arguments must be a JSON array.');const [scope,method]=value.split(':'),target=runtimeTarget(scope);if(typeof target?.[method]!=='function')throw new Error(`${method} is not callable on the selected runtime target.`);let result=Reflect.apply(target[method],target,args);if(result&&typeof result.then==='function')result=await result;$('#ifaceCallResult').textContent=safe(result);log('Local WebIDL runtime call:',`${selectedDefinition.name}.${method}`,result);return result;}
+    $('#ifaceSelected').textContent=safe({loadError,definition:{name:d.name,type:d.type,parsed:d.parsed,fragment:d.fragment},webidl:{exposed:info.exposures,secureContext:info.secureContext,constructors:info.constructors,attributes:info.attributes,operations:info.operations,constants:info.constants,membersWithOrigins:info.members,includes:info.includes,iterable:info.iterable,specs:info.specs,specUrls:info.specUrls},runtime:selectedRuntime,comparison,rawFragments:info.fragments});
+    if($('#ifaceCallResult').textContent==='Selected '+d.name)$('#ifaceCallResult').textContent=loadError||`Selected ${d.name}. WebIDL graph includes ${info.fragments.length} defining/partial/inherited/mixin fragment(s). ${comparison.missingFromRuntime.length} IDL member(s) are not exposed on the mapped runtime object in this browser.`;log('WebIDL definition inspected:',d.name,{type:d.type,fragments:info.fragments.length,exposures:info.exposures,missingFromRuntime:comparison.missingFromRuntime.length});
+  }
 
-  function readSelectedProperty(){const property=$('#ifaceProperty')?.value;if(!property)throw new Error('No readable runtime property is available for this definition.');let target=null;const override=($('#ifaceInstancePath')?.value||'').trim();if(override)target=resolvePath(override);else if(selectedRuntime?.instancePath)target=resolvePath(selectedRuntime.instancePath);else if(selectedDefinition?.name in globalThis)target=globalThis[selectedDefinition.name];if(!target)throw new Error('No runtime target is available.');const value=target[property];$('#ifaceCallResult').textContent=safe({property,value});log('Local WebIDL property read:',`${selectedDefinition.name}.${property}`,value);return value;}
+  function runtimeTarget(scope){if(!selectedDefinition||!selectedRuntime)throw new Error('Inspect a WebIDL definition first.');if(scope==='static'){if(!(selectedDefinition.name in globalThis))throw new Error(`${selectedDefinition.name} is not a runtime global.`);return globalThis[selectedDefinition.name];}const override=($('#ifaceInstancePath')?.value||'').trim();if(override)return resolvePath(override);if(constructed)return constructed;if(selectedRuntime.instancePath)return resolvePath(selectedRuntime.instancePath);throw new Error('No runtime instance is mapped. Create one through a constructor/method and use its returned handle in session RPC, or use a dedicated API test.');}
 
-  function constructSelected(){if(!selectedDefinition)throw new Error('Inspect a WebIDL definition first.');const C=globalThis[selectedDefinition.name];if(typeof C!=='function')throw new Error(`${selectedDefinition.name} is not a constructor function in this browser.`);const args=JSON.parse($('#ifaceArgs')?.value||'[]');if(!Array.isArray(args))throw new Error('Arguments must be a JSON array.');let instance;try{instance=Reflect.construct(C,args);}catch(e){throw new Error(`Construction failed: ${e.name}: ${e.message}`);}const result={constructor:instance?.constructor?.name||selectedDefinition.name,members:ownAndPrototypeMembers(instance,8)};$('#ifaceCallResult').textContent=safe(result);log('Local WebIDL construction:',selectedDefinition.name,result);return instance;}
+  async function callSelectedMethod(){const version=selectionVersion;const value=$('#ifaceMethod')?.value;if(!value)throw new Error('No runtime method is available for this selected definition.');const args=JSON.parse($('#ifaceArgs')?.value||'[]');if(!Array.isArray(args))throw new Error('Arguments must be a JSON array.');const [scope,method]=value.split(':'),target=runtimeTarget(scope);if(typeof target?.[method]!=='function')throw new Error(`${method} is not callable on the selected runtime target.`);let result=Reflect.apply(target[method],target,args);if(result&&typeof result.then==='function')result=await result;if(version!==selectionVersion)return;$('#ifaceCallResult').textContent=safe(result)??'Completed without a return value.';log('Local WebIDL runtime call:',`${selectedDefinition.name}.${method}`,result);return result;}
+
+  function readSelectedProperty(){
+    const value=$('#ifaceProperty').value;
+    if(!value)throw new Error('Select a readable property first.');
+    const [scope,property]=value.split(':');
+    const target=runtimeTarget(scope);
+    if(!(property in target))throw new Error(property+' is absent on the selected target.');
+    const result=target[property];
+    $('#ifaceCallResult').textContent=safe({scope,property,value:result===undefined?'undefined':result});
+    return result;
+  }
+
+  function constructSelected(){if(!selectedDefinition)throw new Error('Inspect a WebIDL definition first.');const C=globalThis[selectedDefinition.name];if(typeof C!=='function')throw new Error(`${selectedDefinition.name} is not a constructor function in this browser.`);const args=JSON.parse($('#ifaceArgs')?.value||'[]');if(!Array.isArray(args))throw new Error('Arguments must be a JSON array.');let instance;try{instance=Reflect.construct(C,args);}catch(e){throw new Error(`Construction failed: ${e.name}: ${e.message}`);}constructed=instance;
+    $('#ifaceInstancePath').value='';
+    const result={activeInstance:true,constructor:instance?.constructor?.name||selectedDefinition.name,members:ownAndPrototypeMembers(instance,8)};$('#ifaceCallResult').textContent=safe(result);log('Local WebIDL construction:',selectedDefinition.name,result);return instance;}
 
   function exportInventory(){const compact=definitions.map(d=>({name:d.name,type:d.type,parsed:d.parsed,fragment:d.fragment,runtimeGlobal:d.runtime.global,runtimeInstance:d.runtime.instance,instancePath:d.runtime.instancePath,reflectedMethods:unique([...d.runtime.staticMembers,...d.runtime.prototypeMembers].filter(m=>m.kind==='method').map(m=>m.name))}));const blob=new Blob([JSON.stringify({summary:summary(),definitions:compact},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`super-api-webidl-${Date.now()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
@@ -306,7 +349,12 @@
     <details open><summary>Selected WebIDL definition + local runtime runner</summary><div class="grid"><label>Selected global<input id="ifaceGlobal" class="grow" readonly></label><label>Runtime method<select id="ifaceMethod" class="grow"></select></label><label>Runtime property<select id="ifaceProperty" class="grow"></select></label><label>Existing instance path<input id="ifaceInstancePath" class="grow" placeholder="navigator.storage / document / ..."></label><label>Arguments JSON array<input id="ifaceArgs" class="grow" value="[]"></label></div><div class="row" style="margin-top:8px"><button id="ifaceCall" class="primary">Call method locally</button><button id="ifaceRead">Read property locally</button><button id="ifaceConstruct">Construct locally</button></div><pre id="ifaceSelected">No WebIDL definition selected.</pre><pre id="ifaceCallResult">No call yet.</pre></details>
     <details open><summary>Paired-peer generic WebIDL RPC — one app session authorization</summary><p class="mini">The controlled peer's single session authorization covers these app-level requests. This RPC uses reflected methods/properties/constructors and temporary object handles; it does not use eval and does not accept arbitrary remote JavaScript paths. Browser/OS permission prompts, secure-context restrictions, realm restrictions, native device pickers and transient user-activation requirements still apply.</p><div class="grid"><label>WebIDL/runtime name<input id="remoteDefinition" class="grow" placeholder="Navigator / AudioContext / Document / ..."></label><label>Target scope<select id="remoteScope" class="grow"><option value="instance">Mapped instance</option><option value="static">Global/static</option><option value="handle">Returned handle</option></select></label><label>Handle id<input id="remoteHandle" class="grow" placeholder="h... (auto-filled from returned objects)"></label><label>Method/property<input id="remoteMember" class="grow" placeholder="createElement / getContext / start / ..."></label><label>Arguments JSON<input id="remoteArgs" class="grow" value="[]"></label><label>Set value JSON<input id="remoteValue" class="grow" value="null"></label></div><div class="row" style="margin-top:8px"><button id="remoteInspect">Inspect peer target</button><button id="remoteCall" class="primary">Call on peer</button><button id="remoteGet">Read on peer</button><button id="remoteSet">Write existing property</button><button id="remoteConstruct">Construct on peer</button><button id="remoteHandles">List handles</button><button id="remoteRelease">Release handle</button></div><p class="mini">To pass a previously returned object as an argument, use <code>{"$handle":"h..."}</code> inside the arguments JSON. Returned object handles exist only for the current page session and are cleared when session authorization is revoked.</p><pre id="remoteRpcResult">No peer WebIDL RPC yet.</pre></details><div id="ifaceResults" class="cap-grid"></div>`;
     const mdn=$('#mdnLivePanel'),realms=$('#realmScannerPanel'),runtime=$('#runtimeSurfacePanel'),media=$('#localVideo')?.closest('section.panel');if(mdn)mdn.before(panel);else if(realms)realms.before(panel);else if(runtime)runtime.before(panel);else if(media)media.before(panel);else document.querySelector('main')?.append(panel);
-    $('#ifaceLoad').onclick=()=>loadInventory().catch(e=>{$('#ifaceStatus').textContent=`${e.name}: ${e.message}`;log('WebIDL inventory error:',e.message);});$('#ifaceExport').onclick=exportInventory;$('#ifaceFilter').addEventListener('input',renderDefinitions);$('#idlType').addEventListener('change',renderDefinitions);$('#ifaceMode').addEventListener('change',renderDefinitions);
+    for(const id of ['ifaceCall','ifaceRead','ifaceConstruct','ifaceExport'])$('#'+id).disabled=true;
+    $('#ifaceLoad').onclick=async function(){
+      this.disabled=true;
+      try{await loadInventory().catch(e=>{$('#ifaceStatus').textContent=`${e.name}: ${e.message}`;log('WebIDL inventory error:',e.message);})}finally{this.disabled=false}
+    };
+    $('#ifaceExport').onclick=exportInventory;$('#ifaceFilter').addEventListener('input',renderDefinitions);$('#idlType').addEventListener('change',renderDefinitions);$('#ifaceMode').addEventListener('change',renderDefinitions);
     $('#ifaceCall').onclick=()=>callSelectedMethod().catch(e=>{$('#ifaceCallResult').textContent=`${e.name}: ${e.message}`;log('Local WebIDL call error:',e.message);});$('#ifaceRead').onclick=()=>{try{readSelectedProperty();}catch(e){$('#ifaceCallResult').textContent=`${e.name}: ${e.message}`;log('Local WebIDL property error:',e.message);}};$('#ifaceConstruct').onclick=()=>{try{constructSelected();}catch(e){$('#ifaceCallResult').textContent=`${e.name}: ${e.message}`;log('Local WebIDL construction error:',e.message);}};
     $('#remoteInspect').onclick=()=>runRemoteUi('inspect');$('#remoteCall').onclick=()=>runRemoteUi('call');$('#remoteGet').onclick=()=>runRemoteUi('get');$('#remoteSet').onclick=()=>runRemoteUi('set');$('#remoteConstruct').onclick=()=>runRemoteUi('construct');$('#remoteHandles').onclick=()=>runRemoteUi('handles');$('#remoteRelease').onclick=()=>runRemoteUi('release');
   }

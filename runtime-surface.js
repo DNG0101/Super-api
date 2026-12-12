@@ -153,6 +153,7 @@
   function scan() {
     state.constructors = scanConstructors();
     state.roots = scanRoots();
+    $('#runtimeExport').disabled=false;
     state.scannedAt = new Date().toISOString();
     render();
     return summary();
@@ -196,7 +197,7 @@
     log('Local generic call:', path, args);
     let result = value.apply(parent, args);
     if (result && typeof result.then === 'function') result = await result;
-    $('#runtimeCallResult').textContent = safe(result);
+    $('#runtimeCallResult').textContent = safe(result) ?? 'Completed without a return value.';
     log('Local generic call result:', path, result);
     return result;
   }
@@ -224,6 +225,7 @@
       for (const m of r.members) rows.push({source:'root',owner:r.path,...m});
     }
     const filtered = q ? rows.filter(x=>`${x.owner} ${x.name} ${x.kind} ${x.source}`.toLowerCase().includes(q)) : rows;
+    if(!filtered.length)root.textContent='No matching runtime members. Clear the search to see all results.';
     const limited = filtered.slice(0,1000);
     for (const x of limited) {
       const el=document.createElement('article');el.className='cap';
@@ -265,6 +267,7 @@
     const media=$('#localVideo')?.closest('section.panel');
     if(media) media.before(panel); else document.querySelector('main')?.append(panel);
     $('#runtimeRescan').onclick=()=>{const s=scan();log('Runtime Web API scan complete:',s);};
+    $('#runtimeExport').disabled=!state.scannedAt;
     $('#runtimeExport').onclick=exportInventory;
     $('#runtimeFilter').addEventListener('input',render);
     $('#runtimeCall').onclick=async()=>{try{await invokeLocal();}catch(e){$('#runtimeCallResult').textContent=`${e.name}: ${e.message}`;log('Generic local call error:',e.message);}};

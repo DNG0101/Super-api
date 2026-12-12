@@ -52,13 +52,13 @@
   async function scanServiceWorker(){
     if(!navigator.serviceWorker) throw new Error('Service Worker unavailable.');
     const reg=await navigator.serviceWorker.register('./sw.js');
-    await navigator.serviceWorker.ready;
+    await timeout(navigator.serviceWorker.ready,8000,'Service Worker activation');
     const target=navigator.serviceWorker.controller||reg.active;
     if(!target) throw new Error('No active service worker. Reload once after first registration.');
     const ch=new MessageChannel();
     const p=timeout(new Promise((resolve,reject)=>{ch.port1.onmessage=e=>resolve(e.data);ch.port1.onmessageerror=()=>reject(new Error('Service Worker message error'));}),5000,'Service Worker scan');
     target.postMessage({type:'super-api-realm-scan'},[ch.port2]);
-    return p;
+    try{return await p}finally{ch.port1.close()}
   }
 
   async function scanAudioWorklet(){
@@ -150,7 +150,15 @@
     ['storage-db',{label:'Storage + IndexedDB objects',fn:scanStorageAndDB}]
   ]);
 
-  async function runOne(id){
+  const pending=new Map();
+  function runOne(id){
+    if(pending.has(id))return pending.get(id);
+    const work=scanOne(id).finally(()=>{pending.delete(id);render()});
+    pending.set(id,work);
+    render();
+    return work;
+  }
+  async function scanOne(id){
     const s=scanners.get(id);if(!s)throw new Error('Unknown scanner.');
     const started=performance.now();
     try{const data=await s.fn();const result={ok:true,label:s.label,durationMs:Math.round(performance.now()-started),data};state.set(id,result);render();return result;}
@@ -160,8 +168,8 @@
   function summary(){return [...state.entries()].map(([id,x])=>({id,label:x.label,ok:x.ok,durationMs:x.durationMs,error:x.error||null,memberCount:countMembers(x.data)}));}
   function countMembers(v){let n=0;const walk=x=>{if(!x||typeof x!=='object')return;if(Array.isArray(x)){for(const y of x)walk(y);return;}if(Array.isArray(x.members))n+=x.members.length;for(const [k,y] of Object.entries(x))if(k!=='members')walk(y)};walk(v);return n;}
   function exportAll(){const blob=new Blob([JSON.stringify({createdAt:new Date().toISOString(),summary:summary(),results:Object.fromEntries(state)},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`super-api-realms-${Date.now()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-  function render(){const root=$('#realmResults');if(!root)return;root.innerHTML='';for(const [id,s] of scanners){const r=state.get(id);const card=document.createElement('article');card.className='cap';card.innerHTML='<div class="category">Execution realm</div><h3></h3><div class="meta"></div><div class="line"><span class="status"></span><span class="policy safe">SCAN</span></div>';card.querySelector('h3').textContent=s.label;card.querySelector('.meta').textContent=r?(r.ok?`${countMembers(r.data)} reflected members • ${r.durationMs} ms`:r.error):'Not scanned yet';const st=card.querySelector('.status');st.textContent=r?(r.ok?'● scanned':'○ blocked/error'):'○ pending';st.classList.add(r?.ok?'ok':(r?'bad':'warn'));const b=document.createElement('button');b.textContent='Scan';b.onclick=async()=>{log('Realm scan:',s.label);const out=await runOne(id);log('Realm result:',out);};card.appendChild(b);root.appendChild(card);}$('#realmSummary').textContent=safe(summary());}
-  function buildUI(){if($('#realmScannerPanel'))return;const panel=document.createElement('section');panel.id='realmScannerPanel';panel.className='panel';panel.innerHTML=`<h2>Worker / worklet / instantiated-object coverage</h2><p class="mini">Many Web APIs do not exist directly on Window. This scanner exercises DedicatedWorker, SharedWorker, ServiceWorker, AudioWorklet, WebGL extension objects, WebGPU, WebRTC, MediaStream, Storage and IndexedDB contexts, then reflects their real interfaces and methods.</p><div class="row"><button id="scanAllRealms" class="primary">Scan all realms</button><button id="exportRealms">Export realm JSON</button></div><pre id="realmSummary">No realm scans yet.</pre><div id="realmResults" class="cap-grid"></div>`;const runtime=$('#runtimeSurfacePanel');const media=$('#localVideo')?.closest('section.panel');if(runtime)runtime.before(panel);else if(media)media.before(panel);else document.querySelector('main')?.append(panel);$('#scanAllRealms').onclick=async()=>{log('Scanning all Web API realms…');const x=await runAll();log('All realm scans complete:',x);};$('#exportRealms').onclick=exportAll;render();}
+  function render(){const root=$('#realmResults');if(!root)return;root.innerHTML='';for(const [id,s] of scanners){const r=state.get(id);const card=document.createElement('article');card.className='cap';card.innerHTML='<div class="category">Execution realm</div><h3></h3><div class="meta"></div><div class="line"><span class="status"></span><span class="policy safe">SCAN</span></div>';card.querySelector('h3').textContent=s.label;card.querySelector('.meta').textContent=r?(r.ok?`${countMembers(r.data)} reflected members • ${r.durationMs} ms`:r.error):'Not scanned yet';const st=card.querySelector('.status');st.textContent=r?(r.ok?'● scanned':'○ blocked/error'):'○ pending';st.classList.add(r?.ok?'ok':(r?'bad':'warn'));const b=document.createElement('button');b.disabled=pending.has(id);b.textContent=b.disabled?'Scanning…':'Scan';b.onclick=async()=>{log('Realm scan:',s.label);const out=await runOne(id);log('Realm result:',out);};card.appendChild(b);root.appendChild(card);}$('#exportRealms').disabled=!state.size;$('#realmSummary').textContent=safe(summary());}
+  function buildUI(){if($('#realmScannerPanel'))return;const panel=document.createElement('section');panel.id='realmScannerPanel';panel.className='panel';panel.innerHTML=`<h2>Worker / worklet / instantiated-object coverage</h2><p class="mini">Many Web APIs do not exist directly on Window. This scanner exercises DedicatedWorker, SharedWorker, ServiceWorker, AudioWorklet, WebGL extension objects, WebGPU, WebRTC, MediaStream, Storage and IndexedDB contexts, then reflects their real interfaces and methods.</p><div class="row"><button id="scanAllRealms" class="primary">Scan all realms</button><button id="exportRealms">Export realm JSON</button></div><pre id="realmSummary">No realm scans yet.</pre><div id="realmResults" class="cap-grid"></div>`;const runtime=$('#runtimeSurfacePanel');const media=$('#localVideo')?.closest('section.panel');if(runtime)runtime.before(panel);else if(media)media.before(panel);else document.querySelector('main')?.append(panel);$('#scanAllRealms').onclick=async function(){this.disabled=true;try{log('Scanning all Web API realms…');const x=await runAll();log('All realm scans complete:',x)}finally{this.disabled=false}};$('#exportRealms').onclick=exportAll;render();}
 
   window.SuperApiLocalExtensions?.register('ext:realm-scan',async()=>{await runAll();return summary()});
   const previous=window.SUPER_API_EXT_HANDLE;

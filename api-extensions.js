@@ -239,13 +239,13 @@
     if(!globalThis.SharedWorker) throw new Error('SharedWorker unavailable.');
     const src=`onconnect=e=>{const p=e.ports[0];p.onmessage=x=>p.postMessage({echo:x.data,time:Date.now()});p.start()}`;
     const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
-    try{const w=new SharedWorker(url);w.port.start();const out=await timed(new Promise((resolve,reject)=>{w.port.onmessage=e=>resolve(e.data);w.port.onmessageerror=reject;w.port.postMessage('super-api');}),2000,'SharedWorker');w.port.close();return out;}
-    finally{URL.revokeObjectURL(url);}
+    let w;try{w=new SharedWorker(url);w.port.start();const out=await timed(new Promise((resolve,reject)=>{w.port.onmessage=e=>resolve(e.data);w.port.onmessageerror=reject;w.port.postMessage('super-api');}),2000,'SharedWorker');return out;}
+    finally{w?.port.close();URL.revokeObjectURL(url);}
   });
 
   ext('cache-storage','Cache Storage: put/match/delete round-trip', async()=>{
     const name=`super-api-ext-${Date.now()}`; const c=await caches.open(name); const key=`./?ext-cache=${Date.now()}`;
-    await c.put(key,new Response('ok',{headers:{'content-type':'text/plain'}})); const text=await (await c.match(key)).text(); await caches.delete(name); return {text,deleted:true};
+    let text;try{await c.put(key,new Response('ok',{headers:{'content-type':'text/plain'}})); text=await (await c.match(key)).text()}finally{await caches.delete(name)} return {text,deleted:true};
   });
 
   ext('opfs','OPFS: write/read/delete round-trip', async()=>{

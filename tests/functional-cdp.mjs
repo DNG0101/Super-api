@@ -65,6 +65,60 @@ try{
   const cache=q('#extActions [data-test-action="ext:cache-storage"]');
   cache.click();
   await until(()=>cache.closest('.cap').querySelector('.test-result[data-state="success"]'));
+  const checks=[];
+  for(const id of 'houdini viewport-segments cache-storage opfs shared-worker deep-media-source deep-webcodecs deep-service-worker-message emerging-highlights-from-point latest-capability-elements latest-fetch-abort-reason latest-renewed-html latest-window-management-latest latest-css-pseudo-element'.split(' ')){
+    const button=q('main [data-test-action="ext:'+id+'"]:not([data-ext-call])');
+    assert(button,'missing '+id);
+    if(button.disabled){assert(button.title,id+' missing reason');continue}
+    const card=button.closest('.cap');
+    await button.onclick();
+    const output=card.querySelector('.test-result');
+    assert(output?.dataset.state==='success',id+' '+output?.textContent);
+    checks.push(id);
+  }
+  assert(checks.length>=9,'extension coverage '+checks);
+  const worker=q('#realmResults button');
+  worker.click();
+  await until(()=>q('#realmResults .status.ok'));
+  assert(!q('#exportRealms').disabled,'realm export');
+  fire(q('#runtimeFilter'),'input','StorageManager estimate');
+  q('#runtimeRescan').click();
+  assert(!q('#runtimeExport').disabled&&q('#runtimeResults .cap'),'runtime search');
+  fire(q('#runtimeFilter'),'input','xyz-no-such-member');
+  assert(q('#runtimeResults').textContent.includes('No matching'),'runtime empty state');
+  const originalFetch=window.fetch;
+  try{
+    const json=data=>new Response(JSON.stringify(data));
+    let finish;
+    window.fetch=async(url,...args)=>{
+      const path=String(url);
+      if(path.endsWith('/idlnames.json'))return json({URL:{type:'interface',parsed:'slow.json'},URLSearchParams:{type:'interface',parsed:'offline.json'}});
+      if(path.endsWith('/slow.json'))return new Promise(resolve=>{finish=()=>resolve(json({name:'URL'}))});
+      if(path.endsWith('/offline.json'))return new Response('',{status:503});
+      if(path.endsWith('/web/api?ref=main'))return json(Array(1000).fill({type:'dir',name:'first'}));
+      if(path.endsWith('/web?ref=main'))return json([{type:'dir',name:'api',sha:'test',path:'files/en-us/web/api'}]);
+      if(path.endsWith('/git/trees/test'))return json({tree:[{type:'tree',path:'urlsearchparams'}]});
+      return originalFetch(url,...args);
+    };
+    await q('#mdnLiveLoad').onclick();
+    assert(q('#mdnLiveResults h3')?.textContent==='urlsearchparams','full MDN tree');
+    await q('#ifaceLoad').onclick();
+    const inspect=[...document.querySelectorAll('#ifaceResults button')];
+    assert(inspect.length===2,'WebIDL fixtures '+q('#ifaceStatus').textContent);
+    const old=inspect[0].onclick();
+    await inspect[1].onclick();
+    finish();await old;
+    assert(q('#ifaceGlobal').value==='URLSearchParams'&&q('#ifaceSelected').textContent.includes('503'),'stale WebIDL response');
+    q('#ifaceArgs').value=JSON.stringify(['q=ready']);
+    q('#ifaceConstruct').click();
+    q('#ifaceArgs').value='["q"]';
+    q('#ifaceMethod').value='instance:get';
+    await q('#ifaceCall').onclick();
+    assert(q('#ifaceCallResult').textContent.includes('ready'),'constructed instance method');
+    q('#ifaceProperty').value='instance:size';
+    q('#ifaceRead').click();
+    assert(JSON.parse(q('#ifaceCallResult').textContent).value===1,'instance property');
+  }finally{window.fetch=originalFetch}
   fire(q('#filter'),'input','');
   fire(q('#supportFilter'),'change','');
   q('#ucosReturnToOS').click();
@@ -80,7 +134,7 @@ try{
   q('#capRun').click();
   await until(()=>q('#capOut').textContent.includes('legacy-main-local'));
   q('.ucos-window[data-app-id="capabilities"] [data-close]').click();
- })()`,{awaitPromise:true,timeout:20000,userGesture:true});
+ })()`,{awaitPromise:true,timeout:60000,userGesture:true});
  // Exercise the shell through the same controls used by a returning user.
  await evalJs(`(async()=>{
   const q=s=>document.querySelector('#ucosOS '+s);

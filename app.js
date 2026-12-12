@@ -7,6 +7,33 @@ const localExtensions = new Map();
 const catalogExtensions = new Map();
 // Check only required browser surfaces. Permissions and hardware are checked on use.
 const requirements=new Map(Object.entries({
+  'background-fetch':'ServiceWorkerRegistration.prototype.backgroundFetch',
+  'content-index':'ServiceWorkerRegistration.prototype.index',
+  'periodic-sync':'ServiceWorkerRegistration.prototype.periodicSync',
+  'deep-periodic-sync-register':'ServiceWorkerRegistration.prototype.periodicSync',
+  'payment-handler':'ServiceWorkerRegistration.prototype.paymentManager',
+  'push':'ServiceWorkerRegistration.prototype.pushManager','deep-push-subscribe':'ServiceWorkerRegistration.prototype.pushManager',
+  'file-entries':'DataTransferItem.prototype.webkitGetAsEntry',
+  'force-touch':'onwebkitmouseforcechanged|WebKitMouseForceEvent',
+  'invoker':'HTMLButtonElement.prototype.command|HTMLButtonElement.prototype.commandForElement',
+  'private-token':'Request.prototype.privateToken|PrivateToken',
+  'remote-playback':'HTMLMediaElement.prototype.remote','deep-remote-playback-prompt':'RemotePlayback.prototype.prompt',
+  'shared-storage':'sharedStorage','topics':'document.browsingTopics',
+  'media-devices':'navigator.mediaDevices.enumerateDevices',
+  'speech-recognition':'SpeechRecognition|webkitSpeechRecognition',
+  'permissions-policy':'document.permissionsPolicy|document.featurePolicy',
+  'deep-credentials-prevent-silent':'navigator.credentials.preventSilentAccess',
+  'deep-fedcm':'IdentityCredential','deep-screen-orientation-lock':'screen.orientation.lock',
+  'emerging-prompt':'LanguageModel|ai.languageModel',
+  'emerging-handwriting':'navigator.createHandwritingRecognizer',
+  'emerging-webmcp':'document.modelContext.registerTool|modelContext.registerTool',
+  'emerging-digital-credential-protocol':'DigitalCredential.userAgentAllowsProtocol',
+  'emerging-digital-credential-request':'DigitalCredential',
+  'emerging-highlights-from-point':'CSS.highlights.highlightsFromPoint',
+  'latest-digital-credential-issuance':'DigitalCredential',
+  'latest-cpu-performance':'navigator.cpuPerformance',
+  'latest-installed-related-apps':'navigator.getInstalledRelatedApps',
+  'latest-modern-webcrypto':'crypto.subtle','latest-webaudio-render-quantum':'AudioContext|webkitAudioContext',
   'deep-webgpu':'navigator.gpu','deep-webxr-inline':'navigator.xr',
   'deep-webauthn-create':'PublicKeyCredential','deep-webotp':'OTPCredential',
   'deep-directory-read':'showDirectoryPicker','deep-bluetooth-connect':'navigator.bluetooth.requestDevice',
@@ -27,10 +54,16 @@ const requirements=new Map(Object.entries({
 function unavailableReason(id){
   const path=requirements.get(String(id).replace(/^ext:/,''));
   if(!path)return '';
-  try{
-    if(path.split('.').reduce((obj,key)=>obj?.[key],globalThis))return '';
-  }catch{}
-  return path+' is unavailable in this browser or context.';
+  // Check for the final property without invoking native prototype getters.
+  for(const candidate of path.split('|')){
+    const keys=candidate.split('.');
+    const last=keys.pop();
+    try{
+      const owner=keys.reduce((obj,key)=>obj?.[key],globalThis);
+      if(owner!=null && last in Object(owner))return '';
+    }catch{}
+  }
+  return path.replaceAll('|',' or ')+' is unavailable in this browser or context.';
 }
 function bindTest(button,id,label,execute){
   const missing=id.startsWith('ext:')&&unavailableReason(id);
@@ -47,10 +80,24 @@ function bindTest(button,id,label,execute){
     const output=card.querySelector('.test-result')||document.createElement('pre');
     output.className='test-result';
     output.setAttribute('role','status');
+    output.dataset.state='running';
     output.textContent='Running '+label+'…';
     if(!output.isConnected)card.append(output);
     const token=Symbol();
     card.activeTest=token;
+    const stop=document.createElement('button');
+    stop.textContent='Stop waiting';
+    stop.onclick=()=>{
+      if(card.activeTest===token){
+        card.activeTest=null;
+        output.dataset.state='stopped';
+        output.textContent='Stopped waiting. A browser prompt or operation may still be open.';
+      }
+      stop.remove();
+      button.disabled=false;
+      button.removeAttribute('aria-busy');
+    };
+    button.after(stop);
     try{
       const result=serializable(await execute());
       const text=safeStringify(result)??'Completed';
@@ -63,7 +110,9 @@ function bindTest(button,id,label,execute){
       const message=(error.name==='AbortError'?'Cancelled':error.name||'Error')+' • '+(error.message||String(error));
       log(label,message);
       if(card.activeTest===token){output.dataset.state='error';output.textContent=message}
-    }finally{button.disabled=false;button.removeAttribute('aria-busy')}
+    }finally{
+      if(stop.isConnected){stop.remove();button.disabled=false;button.removeAttribute('aria-busy')}
+    }
   };
 }
 window.SuperApiLocalExtensions = Object.freeze({
