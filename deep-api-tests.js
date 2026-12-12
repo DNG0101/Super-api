@@ -174,7 +174,7 @@
     for(const a of D.values()){
       const c=document.createElement('article');c.className='cap';c.innerHTML='<div class="category">Deep call</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable</span><span class="policy safe">SESSION</span></div>';
       c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Exercises a deeper path of this Web API. Native browser UI may still be required.';
-      const b=document.createElement('button');b.textContent='Deep test';b.onclick=async()=>{try{log('Local deep action:',a.label);const r=await a.fn();log(`${a.label} result:`,serialize(r));}catch(e){log(`${a.label} error:`,e?.message||String(e));}};c.appendChild(b);root.appendChild(c);
+      const b=document.createElement('button');b.textContent='Deep test';window.SuperApiLocalExtensions.bind(b,a);c.appendChild(b);root.appendChild(c);
     }
     extPanel.appendChild(root);
   }

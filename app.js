@@ -4,7 +4,41 @@ const $ = s => document.querySelector(s);
 // Local buttons and Capability Center share implementations. Peer messages use
 // their own role, trust and session checks in the existing transport handlers.
 const localExtensions = new Map();
+const catalogExtensions = new Map();
+function bindTest(button,id,label,execute){
+  button.dataset.testAction=id;
+  button.onclick=async()=>{
+    if(button.disabled)return;
+    button.disabled=true;button.setAttribute('aria-busy','true');
+    const card=button.closest('.cap');
+    const output=card.querySelector('.test-result')||document.createElement('pre');
+    output.className='test-result';
+    output.setAttribute('role','status');
+    output.textContent='Running '+label+'…';
+    if(!output.isConnected)card.append(output);
+    const token=Symbol();
+    card.activeTest=token;
+    try{
+      const result=serializable(await execute());
+      const text=safeStringify(result)??'Completed';
+      if(id.startsWith('ext:'))log(label,result);
+      if(card.activeTest===token){
+        output.dataset.state='success';
+        output.textContent=text.length>6000?text.slice(0,6000)+'… (see log for full result)':text;
+      }
+    }catch(error){
+      const message=(error.name==='AbortError'?'Cancelled':error.name||'Error')+' • '+(error.message||String(error));
+      log(label,message);
+      if(card.activeTest===token){output.dataset.state='error';output.textContent=message}
+    }finally{button.disabled=false;button.removeAttribute('aria-busy')}
+  };
+}
 window.SuperApiLocalExtensions = Object.freeze({
+  bind(button,entry){bindTest(button,entry.id,entry.label,()=>entry.fn())},
+  attachCatalog(entries){
+    for(const [name,id] of entries)if(localExtensions.has(id))catalogExtensions.set(name,id);
+    renderCatalog();
+  },
   register(action,run){
     if(!action.startsWith('ext:')||typeof run!=='function'||localExtensions.has(action))
       throw new Error('Invalid or duplicate local extension '+action);
@@ -250,7 +284,7 @@ async function cameraStream() {
 }
 async function micStream() { return addLocalStream(await navigator.mediaDevices.getUserMedia({audio:true,video:false}),true); }
 
-const ACTIONS = {};
+const ACTIONS = Object.create(null);
 function action(id,label,fn){ ACTIONS[id]={id,label,fn}; }
 
 // Peer/session helpers.
@@ -301,7 +335,7 @@ action('eye-dropper','EyeDropper color picker',async()=>{if(!globalThis.EyeDropp
 action('fedcm-info','FedCM surface info',async()=>({IdentityCredential:!!globalThis.IdentityCredential,credentialsGet:!!navigator.credentials?.get,note:'A real FedCM login requires an identity-provider configuration.'}));
 action('fetch','Fetch same-origin page',async()=>{const r=await fetch(`./?fetch=${Date.now()}`,{cache:'no-store'});return {ok:r.ok,status:r.status,type:r.type,url:r.url,contentType:r.headers.get('content-type')};});
 action('file-api','File/Blob/FileReader round-trip',async()=>{const f=new File(['Super API'],'super-api.txt',{type:'text/plain'});const text=await f.text();return {name:f.name,size:f.size,type:f.type,text};});
-action('file-open','Open local file picker',async()=>{if(window.showOpenFilePicker){const [h]=await showOpenFilePicker();const f=await h.getFile();return {name:f.name,size:f.size,type:f.type,lastModified:f.lastModified};}return new Promise((resolve,reject)=>{const i=document.createElement('input');i.type='file';i.onchange=()=>{const f=i.files?.[0];f?resolve({name:f.name,size:f.size,type:f.type,lastModified:f.lastModified}):reject(new Error('No file selected.'));};i.click();});});
+action('file-open','Open local file picker',async()=>{if(window.showOpenFilePicker){const [h]=await showOpenFilePicker();const f=await h.getFile();return {name:f.name,size:f.size,type:f.type,lastModified:f.lastModified};}return new Promise((resolve,reject)=>{const i=document.createElement('input');i.type='file';i.oncancel=()=>reject(new DOMException('File selection cancelled','AbortError'));i.onchange=()=>{const f=i.files?.[0];f?resolve({name:f.name,size:f.size,type:f.type,lastModified:f.lastModified}):reject(new Error('No file selected.'));};i.click();});});
 action('font-loading','CSS Font Loading status',async()=>({status:document.fonts.status,sansSerif:document.fonts.check('16px sans-serif'),size:document.fonts.size}));
 action('fullscreen','Enter fullscreen',async()=>{await document.documentElement.requestFullscreen();return {fullscreen:true,element:document.fullscreenElement?.tagName};});
 action('gamepad','Gamepad snapshot',async()=>[...navigator.getGamepads()].filter(Boolean).map(g=>({id:g.id,index:g.index,buttons:g.buttons.length,axes:g.axes.length,connected:g.connected,mapping:g.mapping})));
@@ -353,7 +387,7 @@ action('speculation','Speculation Rules support',async()=>({supported:HTMLScript
 action('speech','Speech synthesis test',async(args={})=>{speechSynthesis.speak(new SpeechSynthesisUtterance(String(args.text||'Super API browser test')));return {queued:true,voices:speechSynthesis.getVoices().length};});
 action('storage-access','Storage Access API test',async()=>{const has=await document.hasStorageAccess?.().catch(()=>null);if(!document.requestStorageAccess)return {hasStorageAccess:has,requestAvailable:false};const result=await document.requestStorageAccess();return {hasStorageAccessBefore:has,granted:!!result};});
 action('storage-estimate','Storage quota estimate',async()=>{const e=await navigator.storage.estimate();return {usage:e.usage,quota:e.quota,usageDetails:e.usageDetails,persisted:await navigator.storage.persisted?.()};});
-action('streams','Streams pipeline test',async()=>{const rs=new ReadableStream({start(c){c.enqueue('super ');c.enqueue('api');c.close();}});const ts=new TransformStream({transform(x,c){c.enqueue(String(x).toUpperCase());}});return {text:await new Response(rs.pipeThrough(ts)).text()};});
+action('streams','Streams pipeline test',async()=>{const rs=new ReadableStream({start(c){c.enqueue('super ');c.enqueue('api');c.close();}});const ts=new TransformStream({transform(x,c){c.enqueue(new TextEncoder().encode(String(x).toUpperCase()));}});return {text:await new Response(rs.pipeThrough(ts)).text()};});
 action('summarizer-info','Summarizer availability',async()=>{if(globalThis.Summarizer)return {Summarizer:true,availability:await Summarizer.availability?.().catch(()=>null)};if(globalThis.ai?.summarizer)return {legacyAI:true,capabilities:await globalThis.ai.summarizer.capabilities?.().catch(()=>null)};throw new Error('Summarizer API unavailable.');});
 action('svg','SVG API test',async()=>{const ns='http://www.w3.org/2000/svg';const s=document.createElementNS(ns,'svg');const c=document.createElementNS(ns,'circle');c.setAttribute('cx','10');c.setAttribute('cy','10');c.setAttribute('r','8');s.append(c);return {svg:s.outerHTML,baseValSupported:!!c.cx?.baseVal};});
 action('touch-events','Touch capability snapshot',async()=>({ontouchstart:'ontouchstart' in window,maxTouchPoints:navigator.maxTouchPoints,TouchEvent:!!globalThis.TouchEvent}));
@@ -415,19 +449,40 @@ function renderCatalog(){
   const rows=detectAll();
   $('#apiTotal').textContent=rows.length;
   $('#apiSupported').textContent=rows.filter(r=>r.supported).length;
-  $('#apiRunnable').textContent=rows.filter(r=>r.api.action&&ACTIONS[r.api.action]).length;
+  const canRun=({api,supported})=>supported&&Boolean(ACTIONS[api.action]||catalogExtensions.has(api.name));
+  $('#apiRunnable').textContent=rows.filter(canRun).length;
+  const expected=[];
   const root=$('#catalog');root.innerHTML='';
   for(const {api,supported} of rows){
-    const runnable=!!api.action&&!!ACTIONS[api.action];
-    if(q&&!`${api.name} ${api.category} ${api.note}`.toLowerCase().includes(q))continue;
+    const runnable=Boolean(ACTIONS[api.action]),ext=catalogExtensions.get(api.name);
+    if(q&&!`${api.name} ${api.category} ${api.note} ${api.action||''} ${ext||''}`.toLowerCase().includes(q))continue;
     if(cat&&api.category!==cat)continue;
-    if(sf==='supported'&&!supported)continue;if(sf==='unsupported'&&supported)continue;if(sf==='runnable'&&!runnable)continue;
+    if(sf==='supported'&&!supported)continue;if(sf==='unsupported'&&supported)continue;if(sf==='runnable'&&!canRun({api,supported}))continue;
+    expected.push(api.name);
     const c=document.createElement('article');c.className='cap';
     const risk=runnable?actionPolicy(api.action):null;
     c.innerHTML=`<div class="category"></div><h3></h3><div class="meta"></div><div class="line"><span class="status ${supported?'ok':'bad'}">${supported?'● detected':'○ not detected'}</span><span class="policy ${risk||''}">${risk?risk.toUpperCase():(runnable?'RUNNABLE':'DETECT')}</span></div>`;
     c.querySelector('.category').textContent=api.category;c.querySelector('h3').textContent=api.name;c.querySelector('.meta').textContent=api.note||'Capability surface detection';
-    if(runnable){const b=document.createElement('button');b.textContent='Test here';b.disabled=!supported;b.onclick=async()=>{try{await runAction(api.action,false)}catch(e){log(`${api.name} error:`,e.message)}};c.appendChild(b);}
+    if(runnable){
+      const b=document.createElement('button');
+      b.textContent='Test here';b.disabled=!supported;
+      bindTest(b,api.action,api.name,()=>runAction(api.action,false));
+      c.appendChild(b);
+    }
+    if(ext){
+      const b=document.createElement('button');
+      b.textContent='Extended call';b.disabled=!supported;b.dataset.extCall=ext;
+      bindTest(b,ext,api.name,()=>localExtensions.get(ext)());
+      c.appendChild(b);
+      if(!runnable)c.querySelector('.policy').textContent='EXTENDED';
+    }
     root.appendChild(c);
+  }
+  root.dataset.expected=JSON.stringify(expected);
+  if(!expected.length){
+    const empty=document.createElement('p');
+    empty.textContent='No matching APIs. Clear search or change the filters.';
+    root.append(empty);
   }
 }
 

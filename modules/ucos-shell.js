@@ -157,16 +157,53 @@ registerApp({id:'devices',title:'Devices',short:'Devices',icon:'📱',descriptio
 
 registerApp({id:'network',title:'Network Center',short:'Network',icon:'🌐',description:'Connectivity, transports and peer routes',keywords:['webrtc','internet','transport','connection'],render:ctx=>{const draw=()=>{const h=UCOS.health(),c=navigator.connection||navigator.mozConnection||navigator.webkitConnection;ctx.content.innerHTML=`<div class="ucos-app-toolbar"><button id="netRefresh">Refresh</button><button id="netLab">Advanced network lab</button></div><div class="ucos-section"><h3>Connectivity</h3><div class="ucos-metric-grid"><div class="ucos-metric"><b>${navigator.onLine?'Online':'Offline'}</b><span>Browser network state</span></div><div class="ucos-metric"><b>${c?.effectiveType||'—'}</b><span>Effective type</span></div><div class="ucos-metric"><b>${c?.rtt??'—'}</b><span>RTT ms</span></div><div class="ucos-metric"><b>${c?.downlink??'—'}</b><span>Downlink Mbps</span></div></div></div><div class="ucos-section"><h3>Transports</h3><div class="ucos-list">${h.transports.map(t=>`<div class="ucos-list-row"><span>${t.available?'●':'○'}</span><span class="grow"><b>${esc(t.label||t.id)}</b><small>${esc(t.kind)} • ${t.available?'available':'unavailable'}</small></span></div>`).join('')}</div></div><div class="ucos-section"><h3>Peer route</h3><p>${h.peerConnected?'A WebRTC-compatible paired-peer transport is available.':'No paired peer is currently connected.'}</p></div>`;ctx.content.querySelector('#netRefresh').onclick=()=>{UCOS.refresh();draw()};ctx.content.querySelector('#netLab').onclick=enterLab};draw()}});
 
-registerApp({id:'capabilities',title:'Capability Center',short:'APIs',icon:'⚡',description:'Discover and use browser capabilities',keywords:['api','capability','provider','execute'],render:ctx=>{ctx.content.innerHTML=`<div class="ucos-app-toolbar"><input id="capSearch" placeholder="Search capability…"><select id="capDomain"><option value="">All domains</option></select><button id="capRefresh">Refresh</button></div><div id="capSummary" class="ucos-section"></div><div id="capGrid" class="ucos-cap-grid"></div><div class="ucos-section"><h3>Advanced executor</h3><p>This is optional developer-level access. Normal UCOS apps resolve capabilities automatically.</p><div class="ucos-app-toolbar"><select id="capExec"></select><select id="capMode"><option value="auto">Auto</option><option value="local">Local</option><option value="peer">Peer</option></select><select id="capOp"><option>execute</option><option>test</option><option>inspect</option><option>read</option><option>write</option><option>connect</option><option>stream</option></select><button id="capRun">Run</button></div><textarea id="capArgs" class="ucos-code" style="width:100%;min-height:70px">{}</textarea><pre id="capOut" class="ucos-code">Select a capability.</pre></div>`;
+registerApp({id:'capabilities',title:'Capability Center',short:'APIs',icon:'⚡',description:'Discover and use browser capabilities',keywords:['api','capability','provider','execute'],render:ctx=>{ctx.content.innerHTML=`<div class="ucos-app-toolbar"><input id="capSearch" placeholder="Search capability…"><select id="capDomain"><option value="">All domains</option></select><button id="capRefresh">Refresh</button></div><div id="capSummary" class="ucos-section"></div><div id="capGrid" class="ucos-cap-grid"></div><div class="ucos-section"><h3>Advanced executor</h3><p>This is optional developer-level access. Normal UCOS apps resolve capabilities automatically.</p><div class="ucos-app-toolbar"><select id="capExec"></select><select id="capMode"><option value="auto">Auto</option><option value="local">Local</option><option value="peer">Peer</option></select><select id="capOp"><option>execute</option><option>test</option><option>inspect</option><option>read</option><option>write</option><option>connect</option><option>stream</option></select><button id="capRun">Run</button><button id="capCancel" hidden>Stop waiting</button><button id="capConfigure" hidden>Configure in Lab</button></div><textarea id="capArgs" class="ucos-code" style="width:100%;min-height:70px">{}</textarea><pre role="status" id="capOut" class="ucos-code">Select a capability.</pre></div>`;
  const search=ctx.content.querySelector('#capSearch'),domain=ctx.content.querySelector('#capDomain'),grid=ctx.content.querySelector('#capGrid'),exec=ctx.content.querySelector('#capExec'),summary=ctx.content.querySelector('#capSummary');
  const out=ctx.content.querySelector('#capOut'),run=ctx.content.querySelector('#capRun');
- let revision=0;
+ const mode=ctx.content.querySelector('#capMode'),op=ctx.content.querySelector('#capOp');
+ const cancel=ctx.content.querySelector('#capCancel'),configure=ctx.content.querySelector('#capConfigure');
+ const settings=new Map([
+  ['websocket-live','websocketUrl'],['latest-websocket-init','websocketUrl'],
+  ['sse-live','sseUrl'],['webtransport-live','webtransportUrl'],
+  ['latest-webtransport-headers','webtransportUrl'],['deep-push-subscribe','vapidKey'],
+  ['deep-fedcm','fedcmConfigUrl'],['emerging-digital-credential-request','digitalCredentialData'],
+  ['latest-digital-credential-issuance','digitalCredentialIssueData'],
+  ['presentation','presentationUrl'],['deep-presentation-start','presentationUrl']
+ ]);
+ const field=()=>document.getElementById(settings.get(exec.value.replace(/^action:ext:/,''))||'');
+ let revision=0,active=null;
+ const sync=()=>exec.dispatchEvent(new Event('ucos-route'));
+ const release=()=>{
+  active=null;
+  cancel.hidden=true;
+  delete run.dataset.busy;
+  run.disabled=!exec.value;
+  sync();
+ };
+ function stop(){
+  if(!active)return;
+  active.abort();
+  release();
+  out.textContent='Stopped waiting. A browser prompt or external operation may still be open.';
+ }
+ cancel.onclick=stop;
+ configure.onclick=()=>{
+  const target=field();
+  if(!target)return;
+  enterLab();
+  target.scrollIntoView({block:'center'});
+  target.focus({preventScroll:true});
+ };
+ UCOS.events.addEventListener('nodes',sync);
+ ctx.setCleanup(()=>{UCOS.events.removeEventListener('nodes',sync);stop()});
  const changed=()=>{
   revision++;
+  configure.hidden=mode.value==='peer'||!field();
   out.textContent=exec.value?'Ready to run '+exec.value+'.':'No matching capability.';
   run.disabled=!exec.value||Boolean(run.dataset.busy);
  };
  exec.onchange=changed;
+ mode.onchange=op.onchange=changed;
  const draw=(preferred=exec.value)=>{const all=UCOS.capabilities.list(),domains=[...new Set(all.map(c=>c.domain))].sort();const prev=domain.value;domain.innerHTML='<option value="">All domains</option>'+domains.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');if(domains.includes(prev))domain.value=prev;const rows=UCOS.capabilities.list({domain:domain.value,query:search.value.trim()});const h=UCOS.health();summary.innerHTML=`<div class="ucos-metric-grid"><div class="ucos-metric"><b>${h.capabilities.total}</b><span>Total capabilities</span></div><div class="ucos-metric"><b>${h.providers.length}</b><span>Providers</span></div><div class="ucos-metric"><b>${h.nodes.length}</b><span>Nodes</span></div><div class="ucos-metric"><b>${rows.length}</b><span>Shown</span></div></div>`;grid.innerHTML=rows.map(c=>`<div class="ucos-cap-card"><b>${esc(c.label)}</b><small>${esc(c.domain)} • ${esc(c.id)}</small><small>${esc((c.operations||[]).join(', ')||'execute')}</small><button data-use="${esc(c.id)}">Use</button></div>`).join('')||'<div class="ucos-empty">No capabilities match.</div>';exec.innerHTML=rows.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');if(rows.some(c=>c.id===preferred))exec.value=preferred;
   exec.dispatchEvent(new Event('change',{bubbles:true}));
  };
@@ -189,20 +226,29 @@ registerApp({id:'capabilities',title:'Capability Center',short:'APIs',icon:'⚡'
  ctx.content.querySelector('#capRefresh').onclick=()=>{UCOS.refresh();draw()};
  run.onclick=async()=>{
   if(!exec.value||run.dataset.busy)return;
-  const current=revision;
+  const current=revision,controller=new AbortController();
+  active=controller;
   run.dataset.busy='true';
   run.disabled=true;
+  cancel.hidden=false;
+  sync();
   try{
-   const args=JSON.parse(ctx.content.querySelector('#capArgs').value.trim()||'{}');
+   let args;
+   try{args=JSON.parse(ctx.content.querySelector('#capArgs').value.trim()||'{}')}
+   catch{throw new Error('Invalid JSON. Enter an object such as {}.')}
+   if(!args||typeof args!=='object')throw new Error('Arguments must be a JSON object or array.');
    out.textContent='Executing…';
-   const result=await UCOS.execute({capabilityId:exec.value,operation:ctx.content.querySelector('#capOp').value,args,mode:ctx.content.querySelector('#capMode').value});
-   if(current===revision)out.textContent=safe(result);
+   const result=await UCOS.execute({capabilityId:exec.value,operation:op.value,args,mode:mode.value,signal:controller.signal});
+   if(active===controller&&current===revision)out.textContent=safe(result);
   }catch(e){
-   if(current===revision)out.textContent=e.envelope?safe(e.envelope):e.name+': '+e.message;
+   if(active===controller&&current===revision)out.textContent=e.envelope?safe(e.envelope):e.name+': '+e.message;
   }finally{
-   delete run.dataset.busy;
-   run.disabled=!exec.value;
-   exec.dispatchEvent(new Event('ucos-route'));
+   if(active===controller){
+    release();
+    if(current===revision&&ctx.win.isConnected&&!ctx.win.classList.contains('minimized')){
+     out.scrollIntoView({block:'nearest'});
+    }
+   }
   }
  };
  if(ctx.options.query)ctx.win.selectCapability(ctx.options.query);else draw();

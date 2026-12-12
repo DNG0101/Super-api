@@ -341,7 +341,7 @@
       const c=document.createElement('article');c.className='cap';
       c.innerHTML=`<div class="category">Extended call</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable</span><span class="policy safe">SESSION</span></div>`;
       c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Runs locally or through the paired peer after single-session authorization.';
-      const b=document.createElement('button');b.textContent='Test here';b.onclick=async()=>{try{log('Local extension action:',a.label);const r=await a.fn();log(`${a.label} result:`,serial(r));}catch(e){log(`${a.label} error:`,e.message)}};c.appendChild(b);root.appendChild(c);
+      const b=document.createElement('button');b.textContent='Test here';window.SuperApiLocalExtensions.bind(b,a);c.appendChild(b);root.appendChild(c);
     }
   }
 
@@ -351,31 +351,7 @@
     for(const a of EXT.values()) if(!existing.has(a.id)){const o=document.createElement('option');o.value=a.id;o.textContent=`SESSION • ${a.label}`;s.appendChild(o);}
   }
 
-  let decorating=false;
-  function decorateCatalog(){
-    if(decorating) return; decorating=true;
-    requestAnimationFrame(()=>{
-      try{
-        for(const card of document.querySelectorAll('#catalog .cap')){
-          const name=card.querySelector('h3')?.textContent; const id=CATALOG_EXT.get(name); if(!id) continue;
-          if(card.querySelector('[data-ext-call]')) continue;
-          const a=EXT.get(id); if(!a) continue;
-          const b=document.createElement('button');b.dataset.extCall=id;b.textContent='Extended call';
-          const detected=!card.querySelector('.status')?.classList.contains('bad'); b.disabled=!detected;
-          b.onclick=async()=>{try{log('Local extension action:',a.label);const r=await a.fn();log(`${a.label} result:`,serial(r));}catch(e){log(`${a.label} error:`,e.message)}};
-          card.appendChild(b);
-          const policy=card.querySelector('.policy'); if(policy){policy.textContent='SESSION';policy.className='policy safe';}
-        }
-        const runnable=[...document.querySelectorAll('#catalog .cap')].filter(c=>c.querySelector('button')).length;
-        if($('#apiRunnable')) $('#apiRunnable').textContent=runnable;
-      } finally {decorating=false;}
-    });
-  }
-
-  addEndpointPanel(); addRemoteOptions(); decorateCatalog();
-  const catalog=$('#catalog'); if(catalog)new MutationObserver(decorateCatalog).observe(catalog,{childList:true,subtree:true});
-  $('#refreshCaps')?.addEventListener('click',()=>setTimeout(()=>{addRemoteOptions();decorateCatalog();},0));
-  $('#filter')?.addEventListener('input',()=>setTimeout(decorateCatalog,0));
-  $('#categoryFilter')?.addEventListener('change',()=>setTimeout(decorateCatalog,0));
-  $('#supportFilter')?.addEventListener('change',()=>setTimeout(decorateCatalog,0));
+  addEndpointPanel();
+  addRemoteOptions();
+  window.SuperApiLocalExtensions.attachCatalog(CATALOG_EXT);
 })();
