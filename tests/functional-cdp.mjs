@@ -11,6 +11,28 @@ try{
  const result=await evalJs(`(async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms)),wait=async(fn,label,ms=6000)=>{const start=Date.now();while(Date.now()-start<ms){const v=fn();if(v)return v;await sleep(25)}throw new Error('timeout:'+label)};const Legacy=SuperApiLegacyActions,UCOS=SuperApiUCOS,Functional=SuperApiUCOSFunctional;UCOS.refresh();const primary=Legacy.list();if(primary.length<70)throw new Error('primary-action-count-too-low:'+primary.length);const supported=primary.filter(x=>x.supported!==false),missing=[];for(const x of supported){const cap=UCOS.capabilities.get('action:'+x.id);if(!cap){missing.push(x.id+':catalog');continue}const ps=UCOS.providers.resolve(cap,'execute',{local:true});if(!ps.length)missing.push(x.id+':provider')}if(missing.length)throw new Error('supported-primary-actions-without-provider:'+missing.slice(0,15).join(','));const samples=['encoding','url','file-api','crypto','streams','message-channel','worker','web-storage','dom','geometry'];const executions=[];for(const id of samples){const cap=UCOS.capabilities.get('action:'+id);if(!cap)throw new Error('sample-capability-missing:'+id);const env=await UCOS.execute({capabilityId:cap.id,operation:'execute',args:{},mode:'local'});if(!env.ok||!env.providerId)throw new Error('sample-execution-failed:'+id);executions.push({id,provider:env.providerId})}
  const opener=[...document.querySelectorAll('#ucosOS [data-open-app]')].find(x=>x.dataset.openApp==='capabilities'&&x.isConnected);if(!opener)throw new Error('capability-center-opener-missing');opener.click();const win=await wait(()=>document.querySelector('#ucosOS .ucos-window[data-app-id="capabilities"]'),'capability-window'),select=win.querySelector('#capExec'),op=win.querySelector('#capOp'),mode=win.querySelector('#capMode'),args=win.querySelector('#capArgs'),run=win.querySelector('#capRun'),out=win.querySelector('#capOut');select.value='action:encoding';select.dispatchEvent(new Event('change',{bubbles:true}));mode.value='local';mode.dispatchEvent(new Event('change',{bubbles:true}));await sleep(80);const cap=UCOS.capabilities.get('action:encoding'),expected=cap.operations.length?cap.operations:['execute'],actual=[...op.options].map(x=>x.value);if(JSON.stringify(actual)!==JSON.stringify(expected))throw new Error('capability-operation-ui-mismatch:'+actual.join('|')+' expected '+expected.join('|'));if(run.disabled)throw new Error('supported-capability-run-disabled');args.value='{}';run.click();await wait(()=>out.textContent?.includes('providerId'),'capability-result');if(!out.textContent.includes('legacy-main-local'))throw new Error('capability-center-did-not-use-primary-provider');win.querySelector('[data-close]')?.click();
  const legacySelect=document.querySelector('#capabilityOsCapability'),legacyMode=document.querySelector('#capabilityOsMode'),legacyArgs=document.querySelector('#capabilityOsArgs'),legacyRun=document.querySelector('#capabilityOsRun'),legacyOut=document.querySelector('#capabilityOsOut');if(!legacySelect||!legacyRun)throw new Error('legacy-capability-panel-missing');legacySelect.value='action:encoding';legacyMode.value='local';legacyArgs.value='{}';legacyRun.click();await wait(()=>legacyOut.textContent?.includes('legacy-main-local'),'legacy-local-bridge');const health=Functional.health();if(health.primaryProviderCovered<supported.length)throw new Error('functional-health-coverage-mismatch');return{pass:true,primaryActions:primary.length,supportedPrimary:supported.length,providerCoverage:health.primaryProviderCovered,samples:executions,operationContract:actual}})()`,{awaitPromise:true,timeout:45000,userGesture:true});
+ const matrix=await evalJs(`(async()=>{
+   const ids='broadcast canvas compression css-highlight css-property css-typed-om cssom cssom-view dom drag-drop encoding fetch file-api font-loading geometry html-dom idle-callback indexeddb intersection media-capabilities media-source message-channel performance pointer-events popover resize-observer scheduler storage-estimate streams svg ui-events url url-pattern user-preferences visibility web-animations web-components web-locks web-storage webvtt worker xhr'.split(' ');
+   const passed=[],failed=[],skipped=[];
+   for(const id of ids){
+     if(!SuperApiLegacyActions.has(id))throw new Error('Unknown primary action '+id);
+     if(!SuperApiLegacyActions.support(id).supported){skipped.push(id);continue}
+     let timer;
+     try{
+       const value=await Promise.race([
+         SuperApiLegacyActions.execute(id),
+         new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('No result within 4s')),4000)})
+       ]);
+       if(value==null||value.ok===false||value.roundTrip===false)throw new Error('No successful result');
+       if(id==='streams'&&value.text!=='SUPER API')throw new Error('Wrong streams output');
+       passed.push(id);
+     }catch(error){failed.push(id+' '+error.message)}
+     finally{clearTimeout(timer)}
+   }
+   return {passed,failed,skipped};
+ })()`,{awaitPromise:true,timeout:55000,userGesture:true});
+ console.log('Browser actions',JSON.stringify(matrix));
+ if(matrix.failed.length||matrix.passed.length<30)throw new Error('Browser action failures '+JSON.stringify(matrix));
  // Exercise the shell through the same controls used by a returning user.
  await evalJs(`(async()=>{
   const q=s=>document.querySelector('#ucosOS '+s);
