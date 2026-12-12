@@ -13,6 +13,8 @@
 .test-result{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:180px;padding:9px;margin:8px 0 0;border-radius:8px;background:#091523;color:var(--text);font-size:12px}
 .test-result[data-state=error]{color:#ffb7b7}
 .cap{min-width:0}
+#devFinder .grow{min-width:0;max-width:100%;flex:1 1 230px}
+.dev-target{outline:2px solid var(--accent);outline-offset:3px}
 </style>
 </head>
 <body>
@@ -21,6 +23,15 @@
   <div class="row"><span id="secureBadge" class="badge">secure context…</span><span id="peerBadge" class="badge"><span id="peerDot" class="dot"></span><span id="peerText">peer disconnected</span></span></div>
 </header>
 <main>
+  <section class="panel" id="devFinder">
+    <h2>Find a Dev option</h2>
+    <div class="row">
+      <input type="search" class="grow" id="devSearch" aria-label="Search Dev options" placeholder="Search panels, API tests and settings…">
+      <select id="devOptions" class="grow" aria-label="Matching Dev options"></select>
+      <button id="devGo" class="primary">Go to option</button>
+    </div>
+    <p id="devMatches" class="mini" role="status"></p>
+  </section>
   <section class="panel notice"><strong>Single-session model:</strong> the controlled peer gives one app-level authorization for the current page session. After that, every implemented peer API request is forwarded immediately. The app does not add repeated per-action consent. Browser/OS permission prompts, device pickers, browser-controlled capability elements, and APIs that require a fresh user gesture remain browser-enforced and cannot be bypassed by JavaScript.</section>
 
   <section class="grid">

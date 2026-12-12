@@ -65,6 +65,13 @@ try{
   const cache=q('#extActions [data-test-action="ext:cache-storage"]');
   cache.click();
   await until(()=>cache.closest('.cap').querySelector('.test-result[data-state="success"]'));
+  fire(q('#devSearch'),'input','deep-webcodecs');
+  q('#devGo').click();
+  assert(q('.dev-target [data-test-action="ext:deep-webcodecs"]'),'deep test finder');
+  fire(q('#devSearch'),'input','zz-no-such-test');
+  assert(q('#devGo').disabled,'finder empty state');
+  q('#extActions [data-test-action="ext:sse-live"]').nextElementSibling.click();
+  assert(document.activeElement===q('#sseUrl'),'inline endpoint setup');
   const checks=[];
   for(const id of 'houdini viewport-segments cache-storage opfs shared-worker deep-media-source deep-webcodecs deep-service-worker-message emerging-highlights-from-point latest-capability-elements latest-fetch-abort-reason latest-renewed-html latest-window-management-latest latest-css-pseudo-element'.split(' ')){
     const button=q('main [data-test-action="ext:'+id+'"]:not([data-ext-call])');
