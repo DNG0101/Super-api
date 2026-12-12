@@ -146,11 +146,22 @@
   },'Credential payload is deliberately not returned to the controller.');
 
   add('highlights-from-point','CSS Highlight: highlightsFromPoint probe',async()=>{
-    if(!CSS.highlights || typeof document.highlightsFromPoint!=='function') throw new Error('highlightsFromPoint unavailable.');
-    const span=document.createElement('span');span.textContent='Super API highlight point';span.style.cssText='position:fixed;left:20px;top:20px;z-index:99999;background:white;color:black';document.body.appendChild(span);
-    const range=new Range();range.selectNodeContents(span);const h=new Highlight(range);CSS.highlights.set('super-api-point',h);await wait(30);
-    const r=span.getBoundingClientRect();const hits=document.highlightsFromPoint(r.left+2,r.top+2);CSS.highlights.delete('super-api-point');span.remove();
-    return {hits:hits?.length??0,names:hits?.map?.(x=>x.name)||[]};
+    const registry=globalThis.CSS?.highlights;
+    if(!registry?.highlightsFromPoint)throw new Error('Highlight hit testing unavailable.');
+    const span=document.createElement('span');
+    span.textContent='Super API highlight point';
+    span.style.cssText='position:fixed;left:20px;top:20px;z-index:99999;background:white;color:black';
+    document.body.append(span);
+    const key='super-api-point-'+crypto.randomUUID();
+    try{
+      const range=new Range();range.selectNodeContents(span);
+      const highlight=new Highlight(range);
+      registry.set(key,highlight);
+      await wait(30);
+      const r=range.getBoundingClientRect();
+      const hits=registry.highlightsFromPoint(r.left+3,r.top+r.height/2);
+      return {hits:hits.length,matched:hits.some(hit=>hit.highlight===highlight)};
+    }finally{registry.delete(key);span.remove()}
   });
 
   add('filesystem-observer','FileSystemObserver: observe OPFS mutation',async()=>{

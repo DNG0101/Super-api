@@ -7,6 +7,33 @@ const localExtensions = new Map();
 const catalogExtensions = new Map();
 // Check only required browser surfaces. Permissions and hardware are checked on use.
 const requirements=new Map(Object.entries({
+  'background-fetch':'ServiceWorkerRegistration.prototype.backgroundFetch',
+  'content-index':'ServiceWorkerRegistration.prototype.index',
+  'periodic-sync':'ServiceWorkerRegistration.prototype.periodicSync',
+  'deep-periodic-sync-register':'ServiceWorkerRegistration.prototype.periodicSync',
+  'payment-handler':'ServiceWorkerRegistration.prototype.paymentManager',
+  'push':'ServiceWorkerRegistration.prototype.pushManager','deep-push-subscribe':'ServiceWorkerRegistration.prototype.pushManager',
+  'file-entries':'DataTransferItem.prototype.webkitGetAsEntry',
+  'force-touch':'onwebkitmouseforcechanged|WebKitMouseForceEvent',
+  'invoker':'HTMLButtonElement.prototype.command|HTMLButtonElement.prototype.commandForElement',
+  'private-token':'Request.prototype.privateToken|PrivateToken',
+  'remote-playback':'HTMLMediaElement.prototype.remote','deep-remote-playback-prompt':'RemotePlayback.prototype.prompt',
+  'shared-storage':'sharedStorage','topics':'document.browsingTopics',
+  'media-devices':'navigator.mediaDevices.enumerateDevices',
+  'speech-recognition':'SpeechRecognition|webkitSpeechRecognition',
+  'permissions-policy':'document.permissionsPolicy|document.featurePolicy',
+  'deep-credentials-prevent-silent':'navigator.credentials.preventSilentAccess',
+  'deep-fedcm':'IdentityCredential','deep-screen-orientation-lock':'screen.orientation.lock',
+  'emerging-prompt':'LanguageModel|ai.languageModel',
+  'emerging-handwriting':'navigator.createHandwritingRecognizer',
+  'emerging-webmcp':'document.modelContext.registerTool|modelContext.registerTool',
+  'emerging-digital-credential-protocol':'DigitalCredential.userAgentAllowsProtocol',
+  'emerging-digital-credential-request':'DigitalCredential',
+  'emerging-highlights-from-point':'CSS.highlights.highlightsFromPoint',
+  'latest-digital-credential-issuance':'DigitalCredential',
+  'latest-cpu-performance':'navigator.cpuPerformance',
+  'latest-installed-related-apps':'navigator.getInstalledRelatedApps',
+  'latest-modern-webcrypto':'crypto.subtle','latest-webaudio-render-quantum':'AudioContext|webkitAudioContext',
   'deep-webgpu':'navigator.gpu','deep-webxr-inline':'navigator.xr',
   'deep-webauthn-create':'PublicKeyCredential','deep-webotp':'OTPCredential',
   'deep-directory-read':'showDirectoryPicker','deep-bluetooth-connect':'navigator.bluetooth.requestDevice',
@@ -27,10 +54,41 @@ const requirements=new Map(Object.entries({
 function unavailableReason(id){
   const path=requirements.get(String(id).replace(/^ext:/,''));
   if(!path)return '';
-  try{
-    if(path.split('.').reduce((obj,key)=>obj?.[key],globalThis))return '';
-  }catch{}
-  return path+' is unavailable in this browser or context.';
+  // Check for the final property without invoking native prototype getters.
+  for(const candidate of path.split('|')){
+    const keys=candidate.split('.');
+    const last=keys.pop();
+    try{
+      const owner=keys.reduce((obj,key)=>obj?.[key],globalThis);
+      if(owner!=null && last in Object(owner))return '';
+    }catch{}
+  }
+  return path.replaceAll('|',' or ')+' is unavailable in this browser or context.';
+}
+const devSettings=new Map([
+  ['websocket-live','websocketUrl'],['latest-websocket-init','websocketUrl'],
+  ['sse-live','sseUrl'],['webtransport-live','webtransportUrl'],
+  ['latest-webtransport-headers','webtransportUrl'],['deep-push-subscribe','vapidKey'],
+  ['deep-fedcm','fedcmConfigUrl'],['emerging-digital-credential-request','digitalCredentialData'],
+  ['latest-digital-credential-issuance','digitalCredentialIssueData'],
+  ['presentation','presentationUrl'],['deep-presentation-start','presentationUrl']
+ ]);
+function fieldFor(id){
+  const key=String(id).replace(/^ext:/,'');
+  const field=devSettings.get(key);
+  return field?document.getElementById(field):null;
+}
+function revealOption(target){
+  for(let parent=target.parentElement;parent;parent=parent.parentElement){
+    if(parent.tagName==='DETAILS')parent.open=true;
+  }
+  const card=target.closest('.cap')||target;
+  if(!target.matches('input,textarea,select,button')||target.disabled)card.tabIndex=-1;
+  (target.disabled?card:target).focus({preventScroll:true});
+  card.scrollIntoView({block:'center'});
+  document.querySelector('.dev-target')?.classList.remove('dev-target');
+  card.classList.add('dev-target');
+  setTimeout(()=>card.classList.remove('dev-target'),2400);
 }
 function bindTest(button,id,label,execute){
   const missing=id.startsWith('ext:')&&unavailableReason(id);
@@ -40,6 +98,15 @@ function bindTest(button,id,label,execute){
     button.textContent='Unavailable here';
   }
   button.dataset.testAction=id;
+  if(id.startsWith('ext:')&&devSettings.has(id.slice(4))){
+    const setup=document.createElement('button');
+    setup.textContent='Configure';
+    setup.onclick=()=>{
+      const field=fieldFor(id);
+      if(field)revealOption(field);
+    };
+    button.insertAdjacentElement('afterend',setup);
+  }
   button.onclick=async()=>{
     if(button.disabled)return;
     button.disabled=true;button.setAttribute('aria-busy','true');
@@ -47,10 +114,24 @@ function bindTest(button,id,label,execute){
     const output=card.querySelector('.test-result')||document.createElement('pre');
     output.className='test-result';
     output.setAttribute('role','status');
+    output.dataset.state='running';
     output.textContent='Running '+label+'…';
     if(!output.isConnected)card.append(output);
     const token=Symbol();
     card.activeTest=token;
+    const stop=document.createElement('button');
+    stop.textContent='Stop waiting';
+    stop.onclick=()=>{
+      if(card.activeTest===token){
+        card.activeTest=null;
+        output.dataset.state='stopped';
+        output.textContent='Stopped waiting. A browser prompt or operation may still be open.';
+      }
+      stop.remove();
+      button.disabled=false;
+      button.removeAttribute('aria-busy');
+    };
+    button.after(stop);
     try{
       const result=serializable(await execute());
       const text=safeStringify(result)??'Completed';
@@ -63,11 +144,13 @@ function bindTest(button,id,label,execute){
       const message=(error.name==='AbortError'?'Cancelled':error.name||'Error')+' • '+(error.message||String(error));
       log(label,message);
       if(card.activeTest===token){output.dataset.state='error';output.textContent=message}
-    }finally{button.disabled=false;button.removeAttribute('aria-busy')}
+    }finally{
+      if(stop.isConnected){stop.remove();button.disabled=false;button.removeAttribute('aria-busy')}
+    }
   };
 }
 window.SuperApiLocalExtensions = Object.freeze({
-  unavailableReason,
+  unavailableReason,fieldFor,
   bind(button,entry){
     bindTest(button,entry.id,entry.label,()=>entry.fn());
     if(button.disabled){
@@ -512,8 +595,8 @@ function renderCatalog(){
     if(ext){
       const b=document.createElement('button');
       b.textContent='Extended call';b.disabled=!supported;b.dataset.extCall=ext;
-      bindTest(b,ext,api.name,()=>localExtensions.get(ext)());
       c.appendChild(b);
+      bindTest(b,ext,api.name,()=>localExtensions.get(ext)());
       if(!runnable)c.querySelector('.policy').textContent='EXTENDED';
     }
     root.appendChild(c);
@@ -529,6 +612,49 @@ function renderCatalog(){
 function initFilters(){const cats=[...new Set(WEB_API_CATALOG.map(x=>x.category))].sort();for(const c of cats){const o=document.createElement('option');o.value=c;o.textContent=c;$('#categoryFilter').appendChild(o);}for(const id of ['filter','categoryFilter','supportFilter'])$('#'+id).addEventListener(id==='filter'?'input':'change',renderCatalog);$('#refreshCaps').onclick=renderCatalog;}
 
 populateActions();initFilters();renderCatalog();
+
+function initDevFinder(){
+  const search=$('#devSearch'),select=$('#devOptions'),go=$('#devGo');
+  if(!search||!select||!go)return;
+  const options=[];
+  const add=(label,jump,keywords='')=>options.push({label,jump,text:(label+' '+keywords).toLowerCase()});
+  for(const heading of document.querySelectorAll('main h2:not(#devFinder h2)')){
+    add('Panel • '+heading.textContent,()=>revealOption(heading));
+  }
+  for(const api of WEB_API_CATALOG){
+    add('Catalog • '+api.name,()=>{
+      $('#filter').value=api.name;
+      $('#categoryFilter').value='';
+      $('#supportFilter').value='';
+      renderCatalog();
+      const heading=[...document.querySelectorAll('#catalog h3')].find(h=>h.textContent===api.name);
+      if(heading)revealOption(heading.closest('.cap'));
+    },api.category+' '+(api.action||''));
+  }
+  for(const button of document.querySelectorAll('main [data-test-action^="ext:"]:not([data-ext-call])')){
+    const card=button.closest('.cap');
+    const label=card.querySelector('h3').textContent;
+    add(card.querySelector('.category').textContent+' • '+label,()=>revealOption(button),button.dataset.testAction);
+  }
+  for(const field of document.querySelectorAll('main label input:not([type=checkbox]), main label textarea, main label select')){
+    const label=field.closest('label').firstChild?.textContent.trim();
+    if(label&&field.id)add('Setting • '+label,()=>revealOption(field),field.id);
+  }
+  function filter(){
+    const terms=search.value.trim().toLowerCase().split(/\s+/);
+    select.replaceChildren();
+    options.forEach(({label,text},i)=>{
+      if(terms.every(term=>text.includes(term)))select.add(new Option(label,String(i)));
+    });
+    select.disabled=go.disabled=!select.length;
+    $('#devMatches').textContent=select.length?select.length+' options. Jumping to a test does not run it.':'No matches. Try another API or panel name.';
+  }
+  go.onclick=()=>{if(select.length)options[Number(select.value)].jump()};
+  search.oninput=filter;
+  search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go.click()}};
+  filter();
+}
+document.addEventListener('DOMContentLoaded',initDevFinder,{once:true});
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(r=>log('Service worker ready:',r.scope)).catch(e=>log('Service worker:',e.message));
 

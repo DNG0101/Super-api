@@ -162,15 +162,7 @@ registerApp({id:'capabilities',title:'Capability Center',short:'APIs',icon:'⚡'
  const out=ctx.content.querySelector('#capOut'),run=ctx.content.querySelector('#capRun');
  const mode=ctx.content.querySelector('#capMode'),op=ctx.content.querySelector('#capOp');
  const cancel=ctx.content.querySelector('#capCancel'),configure=ctx.content.querySelector('#capConfigure');
- const settings=new Map([
-  ['websocket-live','websocketUrl'],['latest-websocket-init','websocketUrl'],
-  ['sse-live','sseUrl'],['webtransport-live','webtransportUrl'],
-  ['latest-webtransport-headers','webtransportUrl'],['deep-push-subscribe','vapidKey'],
-  ['deep-fedcm','fedcmConfigUrl'],['emerging-digital-credential-request','digitalCredentialData'],
-  ['latest-digital-credential-issuance','digitalCredentialIssueData'],
-  ['presentation','presentationUrl'],['deep-presentation-start','presentationUrl']
- ]);
- const field=()=>document.getElementById(settings.get(exec.value.replace(/^action:ext:/,''))||'');
+ const field=()=>window.SuperApiLocalExtensions?.fieldFor(exec.value.replace(/^action:/,''));
  let revision=0,active=null;
  const sync=()=>exec.dispatchEvent(new Event('ucos-route'));
  const release=()=>{

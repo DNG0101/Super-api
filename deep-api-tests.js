@@ -141,8 +141,8 @@
   });
 
   add('service-worker-message','Service Worker: request ping/pong',async()=>{
-    const r=await navigator.serviceWorker.register('./sw.js'); await navigator.serviceWorker.ready; const target=navigator.serviceWorker.controller||r.active; if(!target) throw new Error('No active service worker controller. Reload once if this is the first registration.');
-    const ch=new MessageChannel(); const p=timeout(new Promise((resolve,reject)=>{ch.port1.onmessage=e=>resolve(e.data);ch.port1.onmessageerror=reject;}),3000,'Service worker reply'); target.postMessage({type:'super-api-ping',time:Date.now()},[ch.port2]); return p;
+    const r=await navigator.serviceWorker.register('./sw.js'); await timeout(navigator.serviceWorker.ready,8000,'Service Worker activation'); const target=navigator.serviceWorker.controller||r.active; if(!target) throw new Error('No active service worker controller. Reload once if this is the first registration.');
+    const ch=new MessageChannel(); const p=timeout(new Promise((resolve,reject)=>{ch.port1.onmessage=e=>resolve(e.data);ch.port1.onmessageerror=reject;}),3000,'Service worker reply'); target.postMessage({type:'super-api-ping',time:Date.now()},[ch.port2]); try{return await p}finally{ch.port1.close()}
   });
 
   for(const [id,entry] of D)window.SuperApiLocalExtensions?.register(id,()=>entry.fn());
