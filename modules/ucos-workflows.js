@@ -5,7 +5,7 @@ const Core=globalThis.SuperApiUCOSWorkflowCore,UCOS=globalThis.SuperApiUCOS,Stor
 if(!Core||!UCOS){console.error('UCOS workflows require workflow core and fabric');return}
 const running=new Map(),listeners=new EventTarget(),activeTriggerKeys=new Set(),MAX_HISTORY=200,MAX_TRIGGER_CONCURRENCY=4;
 const triggerCounts=new Map();
-const engine=Core.createEngine({executeCapability:req=>{const {signal,...command}=req;if(signal?.aborted)throw signal.reason||new DOMException('Aborted','AbortError');return UCOS.execute(command)},emit:(event,detail)=>dispatch(event,detail)});
+const engine=Core.createEngine({executeCapability:req=>{const {signal,...command}=req;if(signal?.aborted)throw signal.reason||new DOMException('Aborted','AbortError');return UCOS.execute({...command,signal})},emit:(event,detail)=>dispatch(event,detail)});
 async function save(flow){const v=Core.validate(flow);if(!v.valid)throw new Error(v.errors.join(','));const normalized={...flow,updatedAt:Date.now(),triggers:Array.isArray(flow.triggers)?flow.triggers:[]};await Storage?.set?.('workflows',flow.id,normalized,{preferred:['indexeddb','opfs','local','memory']});listeners.dispatchEvent(new CustomEvent('changed',{detail:{type:'save',flowId:flow.id}}));return normalized}
 async function get(id){return Storage?.get?.('workflows',id,{preferred:['indexeddb','opfs','local','memory']})||null}
 async function list(){const keys=await Storage?.list?.('workflows',{preferred:['indexeddb','opfs','local','memory']})||[],rows=[];for(const k of keys){const f=await get(k);if(f)rows.push(f)}return rows.sort((a,b)=>String(a.name||a.id).localeCompare(String(b.name||b.id)))}

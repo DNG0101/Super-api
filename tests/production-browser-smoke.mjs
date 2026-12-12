@@ -31,6 +31,8 @@ try{
      assert(env.ok&&env.result!=null,name);
    }
    assert(!session.checked,'local execution changed peer consent');
+   document.querySelector('#hostBtn').click();
+   assert(!session.checked,'role selection changed consent');
    const denied=await new Promise((resolve,reject)=>{
      const timer=setTimeout(()=>reject(new Error('Peer denial timeout')),3000);
      const channel={readyState:'open',send(data){clearTimeout(timer);resolve(typeof data==='string'?JSON.parse(data):data)}};
@@ -59,6 +61,21 @@ try{
    assert((await fs.list('/mounts')).some(item=>item.mountRoot&&item.name===name),'mount listing');
    await fs.unmount(name);
    await root.removeEntry(name);
+   const jobs=window.SuperApiUCOSJobs,flows=window.SuperApiUCOSWorkflows;
+   const id='job-'+crypto.randomUUID();
+   let delivered=0;
+   const off=jobs.on('job',e=>{if(e.detail.id===id)delivered++});
+   await jobs.queue({id,type:'notify-clients'});
+   await jobs.drain();
+   for(let n=0;n<60&&(!delivered||(await jobs.health()).pending);n++)await new Promise(r=>setTimeout(r,30));
+   off();
+   assert(delivered===1&&(await jobs.health()).pending===0,'job delivery and acknowledgement');
+   const flow={id:'flow-'+crypto.randomUUID(),steps:[{id:'test',type:'capability',request:{capabilityId:'action:encoding',mode:'local',args:{}}}]};
+   await flows.save(flow);
+   const run=await flows.run(flow.id);
+   assert(run.state==='success'&&(await flows.history(10)).some(r=>r.runId===run.runId),'workflow execution and history');
+   await flows.remove(flow.id);
+   assert(!(await flows.get(flow.id)),'workflow removal');
    const centers=['showApps','showTasks','showPermissions','showWorkflows','showUpdates'];
    for(const key of centers){
      await window.SuperApiUCOSV6[key]();
