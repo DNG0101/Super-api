@@ -107,6 +107,17 @@ async function executePeer(capability,command){
 async function executeLocalExtension(capability,command){
   if(typeof window.SUPER_API_EXT_HANDLE!=='function')throw new Error('Extension action bus is unavailable');
   const action=capability.metadata?.action;if(!action)throw new Error('Capability has no local extension action');
+  const local=window.SuperApiLocalExtensions;
+  if(local&&!command.meta?.securePeer){
+    if(!local.has(action))throw new Error('No local extension registered for '+action);
+    let timer;
+    try{
+      return await Promise.race([
+        local.run(action,command.args),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Local extension action timed out')),timeoutMs(command.meta?.timeout))})
+      ]);
+    }finally{clearTimeout(timer)}
+  }
   return new Promise((resolve,reject)=>{
     let settled=false;
     const timer=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Local extension action timed out'));}},timeoutMs(command.meta?.timeout));

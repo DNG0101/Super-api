@@ -1,6 +1,22 @@
 (() => {
 'use strict';
 const $ = s => document.querySelector(s);
+// Local buttons and Capability Center share implementations. Peer messages use
+// their own role, trust and session checks in the existing transport handlers.
+const localExtensions = new Map();
+window.SuperApiLocalExtensions = Object.freeze({
+  register(action,run){
+    if(!action.startsWith('ext:')||typeof run!=='function'||localExtensions.has(action))
+      throw new Error('Invalid or duplicate local extension '+action);
+    localExtensions.set(action,run);
+  },
+  has:action=>localExtensions.has(action),
+  run(action,args){
+    const fn=localExtensions.get(action);
+    if(!fn)throw new Error('No local implementation for '+action);
+    return fn(args);
+  }
+});
 const logBox = $('#log');
 const localVideo = $('#localVideo');
 const remoteVideo = $('#remoteVideo');

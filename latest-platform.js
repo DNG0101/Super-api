@@ -139,6 +139,7 @@
     const root=p.querySelector('#latestPlatformActions');for(const a of L.values()){const c=document.createElement('article');c.className='cap';c.innerHTML='<div class="category">Latest platform</div><h3></h3><div class="meta"></div><div class="line"><span class="status ok">● callable when exposed</span><span class="policy safe">SESSION</span></div>';c.querySelector('h3').textContent=a.label;c.querySelector('.meta').textContent=a.note||'Runs the real feature-detected operation and reports success or browser rejection.';const b=document.createElement('button');b.textContent='Test here';b.onclick=async()=>{try{log('Latest API action:',a.label);const r=await a.fn();log(`${a.label} result:`,safe(r));}catch(e){log(`${a.label} error:`,`${e.name}: ${e.message}`);}};c.appendChild(b);root.appendChild(c);}
   }
 
+  for(const [id,entry] of L)window.SuperApiLocalExtensions?.register(id,()=>entry.fn());
   const previous=window.SUPER_API_EXT_HANDLE;
   window.SUPER_API_EXT_HANDLE=async(channel,msg)=>{
     if(!msg?.action?.startsWith('ext:latest-'))return typeof previous==='function'?previous(channel,msg):undefined;

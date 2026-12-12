@@ -93,6 +93,7 @@ function ui(){
 const actions=new Map([
  ['ext:network-summary',summary],['ext:network-webrtc',rtc],['ext:network-timing',async()=>timing()],['ext:network-permissions',permissionStates],['ext:network-capabilities',async()=>capabilities()],['ext:network-quality',quality],['ext:network-lna-surface',async()=>lnaSurface()]
 ]);
+for(const [id,run] of actions)window.SuperApiLocalExtensions?.register(id,()=>run());
 const previous=window.SUPER_API_EXT_HANDLE;
 window.SUPER_API_EXT_HANDLE=async(channel,msg)=>{
  if(!msg?.action?.startsWith('ext:network-'))return typeof previous==='function'?previous(channel,msg):undefined;

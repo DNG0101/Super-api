@@ -271,6 +271,7 @@
   }
 
   function installPeerInventoryAction() {
+    window.SuperApiLocalExtensions?.register('ext:runtime-scan',()=>({...scan(),interfaceNames:state.constructors.map(x=>x.name),rootPaths:state.roots.filter(x=>x.available).map(x=>x.path)}));
     const previous=window.SUPER_API_EXT_HANDLE;
     window.SUPER_API_EXT_HANDLE=async (channel,msg)=>{
       if(msg?.action !== 'ext:runtime-scan') return typeof previous==='function' ? previous(channel,msg) : undefined;
