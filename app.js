@@ -616,45 +616,67 @@ populateActions();initFilters();renderCatalog();
 function initDevFinder(){
   const search=$('#devSearch'),select=$('#devOptions'),go=$('#devGo');
   if(!search||!select||!go)return;
-  const options=[];
+  let options=[],refreshTimer=null;
   const add=(label,jump,keywords='')=>options.push({label,jump,text:(label+' '+keywords).toLowerCase()});
-  for(const heading of document.querySelectorAll('main h2:not(#devFinder h2)')){
-    add('Panel • '+heading.textContent,()=>revealOption(heading));
-  }
-  for(const api of WEB_API_CATALOG){
-    add('Catalog • '+api.name,()=>{
-      $('#filter').value=api.name;
-      $('#categoryFilter').value='';
-      $('#supportFilter').value='';
-      renderCatalog();
-      const heading=[...document.querySelectorAll('#catalog h3')].find(h=>h.textContent===api.name);
-      if(heading)revealOption(heading.closest('.cap'));
-    },api.category+' '+(api.action||''));
-  }
-  for(const button of document.querySelectorAll('main [data-test-action^="ext:"]:not([data-ext-call])')){
-    const card=button.closest('.cap');
-    const label=card.querySelector('h3').textContent;
-    add(card.querySelector('.category').textContent+' • '+label,()=>revealOption(button),button.dataset.testAction);
-  }
-  for(const field of document.querySelectorAll('main label input:not([type=checkbox]), main label textarea, main label select')){
-    const label=field.closest('label').firstChild?.textContent.trim();
-    if(label&&field.id)add('Setting • '+label,()=>revealOption(field),field.id);
-  }
   function filter(){
+    const selected=options[Number(select.value)]?.label;
     const terms=search.value.trim().toLowerCase().split(/\s+/);
     select.replaceChildren();
     options.forEach(({label,text},i)=>{
       if(terms.every(term=>text.includes(term)))select.add(new Option(label,String(i)));
     });
+    const selectedOption=[...select.options].find(option=>option.textContent===selected);
+    if(selectedOption)select.value=selectedOption.value;
     select.disabled=go.disabled=!select.length;
     $('#devMatches').textContent=select.length?select.length+' options. Jumping to a test does not run it.':'No matches. Try another API or panel name.';
+  }
+  function rebuild(){
+    options=[];
+    for(const heading of document.querySelectorAll('main h2:not(#devFinder h2)')){
+      add('Panel • '+heading.textContent,()=>revealOption(heading));
+    }
+    for(const api of WEB_API_CATALOG){
+      add('Catalog • '+api.name,()=>{
+        $('#filter').value=api.name;
+        $('#categoryFilter').value='';
+        $('#supportFilter').value='';
+        renderCatalog();
+        const heading=[...document.querySelectorAll('#catalog h3')].find(h=>h.textContent===api.name);
+        if(heading)revealOption(heading.closest('.cap'));
+      },api.category+' '+(api.action||''));
+    }
+    for(const button of document.querySelectorAll('main [data-test-action^="ext:"]:not([data-ext-call])')){
+      const card=button.closest('.cap'),heading=card?.querySelector('h3');
+      if(!heading)continue;
+      add(`${card.querySelector('.category')?.textContent||'Extended'} • ${heading.textContent}`,()=>revealOption(button),button.dataset.testAction);
+    }
+    for(const field of document.querySelectorAll('main label input:not([type=checkbox]), main label textarea, main label select')){
+      const label=field.closest('label')?.firstChild?.textContent.trim();
+      if(label&&field.id)add('Setting • '+label,()=>revealOption(field),field.id);
+    }
+    filter();
+  }
+  function scheduleRebuild(){
+    if(refreshTimer!==null)return;
+    refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild()},0);
+  }
+  const main=document.querySelector('main');
+  if(main){
+    const observer=new MutationObserver(records=>{
+      if(records.some(record=>{
+        const target=record.target.nodeType===Node.ELEMENT_NODE?record.target:record.target.parentElement;
+        return target&&!target.closest('#devFinder, #catalog');
+      }))scheduleRebuild();
+    });
+    observer.observe(main,{childList:true,subtree:true});
   }
   go.onclick=()=>{if(select.length)options[Number(select.value)].jump()};
   search.oninput=filter;
   search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go.click()}};
-  filter();
+  rebuild();
 }
-document.addEventListener('DOMContentLoaded',initDevFinder,{once:true});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initDevFinder,{once:true});
+else initDevFinder();
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(r=>log('Service worker ready:',r.scope)).catch(e=>log('Service worker:',e.message));
 
