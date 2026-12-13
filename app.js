@@ -678,6 +678,27 @@ function initDevFinder(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initDevFinder,{once:true});
 else initDevFinder();
 
+(()=>{
+  const containPasswordInput=root=>{
+    const inputs=root.matches?.('input[type="password"]')?[root]:[];
+    inputs.push(...(root.querySelectorAll?.('input[type="password"]')||[]));
+    for(const input of inputs){
+      if(!['modalAuth','worldAuth'].includes(input.id)||input.form)continue;
+      const field=input.closest('label')||input,form=document.createElement('form');
+      form.autocomplete='off';
+      form.addEventListener('submit',event=>event.preventDefault());
+      field.before(form);
+      form.append(field);
+      input.autocomplete='off';
+    }
+  };
+  containPasswordInput(document);
+  const observer=new MutationObserver(records=>{
+    for(const record of records)for(const node of record.addedNodes)containPasswordInput(node);
+  });
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+})();
+
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(r=>log('Service worker ready:',r.scope)).catch(e=>log('Service worker:',e.message));
 
 addEventListener('beforeunload',()=>{for(const s of localStreams)for(const t of s.getTracks())try{t.stop()}catch{}});
